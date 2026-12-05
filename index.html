@@ -48,6 +48,7 @@ textarea{width:100%;height:5.5em;resize:none;border-radius:12px;border:0;padding
 <div id="tip" aria-live="polite"></div>
 <div id="stat">Tap Start camera. Phone should look down at your hands from about 45 to 60 degrees.</div>
 <div id="bar">
+  <button id="side" type="button">Placement hand: Right</button>
   <button id="flat" type="button">Flatten</button>
   <button id="auto" type="button">Auto flatten</button>
   <button id="flip" type="button">Flip camera</button>
@@ -73,7 +74,7 @@ let W=0,H=0,kb=null,lm=null,mode='type',drag=null,lock=0,busy=false;
 const S={},flash={};
 
 // Flatten: a homography maps a flat 1000x1000 plane onto the screen, so keys and ink lie on the surface in perspective.
-let Hm=null,Hi=null,cal=null,palm=null,auto=false,tilt=null,lastTxt='',peekUntil=0,gs='idle',gt=0,gd=0,gst=0,gS=null,gcool=0,seen=0,by0=0,by1=1000,ep=null;
+let Hm=null,Hi=null,cal=null,palm=null,auto=false,tilt=null,lastTxt='',peekUntil=0,pl='Right',gs='idle',gt=0,gd=0,gst=0,gS=null,gcool=0,seen=0,by0=0,by1=1000,ep=null;
 const PW=()=>Hm?1000:W,PH=()=>Hm?1000:H;
 const mapP=(M,x,y)=>{const d=M[6]*x+M[7]*y+M[8];return{x:(M[0]*x+M[1]*y+M[2])/d,y:(M[3]*x+M[4]*y+M[5])/d}};
 const ts=(x,y)=>Hm?mapP(Hm,x/1000,y/1000):{x,y};
@@ -123,6 +124,9 @@ function hit(sx,sy){
   return keys().find(k=>lx>=k.px&&lx<=k.px+k.pw&&ly>=k.py&&ly<=k.py+k.ph);
 }
 // Knuckle spacing on the flat plane: our measure of finger width.
+// Placement hand: only it sets the keyboard (drag-out, flat-hand drop, one-hand move). Both hands still type.
+// MediaPipe labels assume a mirrored image; the back camera sees hands as you do, the front camera is flipped.
+const isPlace=h=>h.side===(face==='user'?(pl==='Right'?'Left':'Right'):pl);
 function pitch(h){
   const K=[5,9,13,17].map(i=>tp(h[i].x,h[i].y)),d=i=>Math.hypot(K[i+1].x-K[i].x,K[i+1].y-K[i].y);
   return(d(0)+d(1)+d(2))/3;
@@ -143,22 +147,23 @@ function track(){
   const t=performance.now();
   const r=lm.detectForVideo(vid,t);
   const hands=r.landmarks.map(h=>h.map(p=>({x:p.x*W,y:p.y*H})));
+  r.handedness.forEach((c,i)=>{if(hands[i])hands[i].side=c[0].categoryName});
   if(hands.length)seen=t;
   const pinches=[],mps=[];
   hands.forEach(h=>{
     h.sc=Math.hypot(h[0].x-h[9].x,h[0].y-h[9].y)||1;
     h.pinch=Math.hypot(h[4].x-h[8].x,h[4].y-h[8].y)<h.sc*.35;
-    if(h.pinch)pinches.push({x:(h[4].x+h[8].x)/2,y:(h[4].y+h[8].y)/2});
+    if(h.pinch)pinches.push({x:(h[4].x+h[8].x)/2,y:(h[4].y+h[8].y)/2,h});
     // Middle finger + thumb pinch is the keyboard-drawing gesture. It also keeps taps and pen off.
-    h.mpinch=!h.pinch&&Math.hypot(h[4].x-h[12].x,h[4].y-h[12].y)<h.sc*.35;
+    h.mpinch=!h.pinch&&isPlace(h)&&Math.hypot(h[4].x-h[12].x,h[4].y-h[12].y)<h.sc*.35;
     if(h.mpinch){h.pinch=true;mps.push(h)}
   });
-  const pp=pinches.map(p=>tp(p.x,p.y)).sort((p,q)=>p.x-q.x); // pinch points on the flat plane
+  const pp=pinches.filter(p=>mode==='write'||isPlace(p.h)).map(p=>tp(p.x,p.y)).sort((p,q)=>p.x-q.x); // pinch points on the flat plane
 
   // Pull a surface out of nowhere. Pinch middle finger + thumb: that pins the top-left corner.
   // Pull the fingers apart, then drag out: middle finger = top-right, thumb = bottom-right.
   // The four corners are the real rectangle on the floor, so they also give the perspective (flatten). A fully flat hand locks.
-  const h0=hands[0];
+  const h0=hands.find(isPlace);
   if(gs==='idle'){
     if(mps.length&&t>gcool){const h=mps[0];gs='pinned';gt=t;gS={x:(h[4].x+h[12].x)/2,y:(h[4].y+h[12].y)/2};stat('Corner pinned. Pull your fingers apart, then drag out.')}
   }else if(!h0){if(t-gt>1500)gs='idle'}
@@ -184,8 +189,8 @@ function track(){
   }
   if(mode==='write'){ink(hands,pp);return}
   // Flat hand held still for 1s, away from the keyboard: drop a keyboard under the hand, rotated and sized to it.
-  const fh=hands.find(h=>!h.pinch&&ext(h,8,6)&&ext(h,12,10)&&ext(h,16,14)&&ext(h,20,18));
-  if(fh&&hands.length===1&&gs==='idle'&&!inKb(fh[9].x,fh[9].y)){
+  const fh=hands.find(h=>!h.pinch&&isPlace(h)&&ext(h,8,6)&&ext(h,12,10)&&ext(h,16,14)&&ext(h,20,18));
+  if(fh&&gs==='idle'&&!inKb(fh[9].x,fh[9].y)){
     const P=tp(fh[9].x,fh[9].y),fp=pitch(fh);
     if(!palm||Math.hypot(P.x-palm.x,P.y-palm.y)>fp)palm={x:P.x,y:P.y,t,done:false};
     else if(!palm.done&&t-palm.t>1000){
@@ -373,6 +378,7 @@ $('#go').onclick=async()=>{
     stat('Camera failed: '+(e.name||e)+'. Open this page in Safari over https and allow the camera.');
   }
 };
+$('#side').onclick=()=>{pl=pl==='Right'?'Left':'Right';$('#side').textContent='Placement hand: '+pl};
 $('#min').onclick=()=>{const m=document.body.classList.toggle('min');$('#min').textContent=m?'Show controls':'Hide controls'};
 $('#tType').onclick=()=>setMode('type');
 $('#tWrite').onclick=()=>setMode('write');
