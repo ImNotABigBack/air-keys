@@ -291,6 +291,23 @@ function track(){
     if(ph){const p=tp((ph[4].x+ph[8].x)/2,(ph[4].y+ph[8].y)/2);if(!cur){cur=[p];strokes.push(cur)}else cur.push(p);lock=t+400}else{if(cur)penUp(t);cur=null}
     if(strokes.length&&!cur&&!ocrBusy&&t-penT>1500)convertInk(t);
   }
+  if(mode==='type'){ // history + open right hand swipe: left = undo, right = redo (text and ink)
+    if(!cur){
+      const k=out.value+'|'+strokes.length+'|'+strokes.reduce((n,x)=>n+x.length,0);
+      if(k!==hkey){hist.length=hi+1;hist.push(snap());if(hist.length>50)hist.shift();hi=hist.length-1;hkey=k}
+    }
+    const rh=hands.find(h=>h.side===(face==='user'?'Left':'Right')&&!h.pinch&&ext(h,8,6)&&ext(h,12,10)&&ext(h,16,14)&&ext(h,20,18));
+    if(rh){
+      swp.push({t,x:rh[9].x,y:rh[9].y});while(swp.length&&t-swp[0].t>400)swp.shift();
+      const a=swp[0],dx=rh[9].x-a.x,dy=rh[9].y-a.y;
+      if(swp.length>2)lock=t+300;
+      if(t>swCd&&swp.length>2&&Math.abs(dx)>rh.sc*1.4&&Math.abs(dy)<Math.abs(dx)*.6){
+        swCd=t+900;swp=[];lock=t+700;cur=null;
+        const left=(dx<0)===(face!=='user'),to=hi+(left?-1:1);
+        if(to>=0&&to<hist.length){hi=to;const h=hist[hi];out.value=h.v;strokes.length=0;h.s.forEach(x=>strokes.push(x.map(p=>({...p}))));hkey=out.value+'|'+strokes.length+'|'+strokes.reduce((n,x)=>n+x.length,0);penT=Infinity;stat(left?'Undo':'Redo')}
+      }
+    }else swp=[];
+  }
   if(swOn&&mode==='type'&&kbOn){
     const ph=hands.find(h=>h.pinch);
     if(ph){
@@ -337,7 +354,10 @@ function track(){
 }
 
 // Ink: a pointing hand (index up, other fingers curled) writes. Open hand lifts the pen.
-const strokes=[];let cur=null,penT=0,ocrBusy=false,lastConv=null;const fading=[];
+const strokes=[];
+const snap=()=>({v:out.value,s:strokes.map(x=>x.map(p=>({...p})))});
+let hist=[{v:'',s:[]}],hi=0,hkey='|0|0',swp=[],swCd=0;
+let cur=null,penT=0,ocrBusy=false,lastConv=null;const fading=[];
 // Keyboard-mode pen: ink holds 1.5s after the pen lifts, then fades and is read into typed text. A scribble over it cancels it.
 function scribble(st){
   if(st.length<8)return false;
