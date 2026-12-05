@@ -53,7 +53,7 @@ textarea{width:100%;height:5.5em;resize:none;border-radius:12px;border:0;padding
   <div id="peek" aria-live="off"></div>
 </div>
 <div id="tip" aria-live="polite"></div>
-<div id="stat">Build 7. Tap Start camera. Phone should look down at your hands from about 45 to 60 degrees.</div>
+<div id="stat">Build 8. Tap Start camera. Phone should look down at your hands from about 45 to 60 degrees.</div>
 <div id="bar">
   <label class="t-only">Tap sensitivity (right = easier) <input id="sens" type="range" min="15" max="70" value="50"></label>
   <button id="cap" class="w-only" type="button" disabled>Convert ink to text</button>
@@ -260,7 +260,9 @@ function track(){
         Hm=mul3(m,[1,0,0,0,2,-.5,0,0,1]);Hi=inv3(Hm);by0=250;by1=750;auto=false;$('#auto').textContent='Auto flatten';$('#flat').textContent='Unflatten';
         kb.cx=500;kb.cy=500;kb.r=.5;kbOn=true;
         // Turn the keyboard inside the plane so its top row points up the screen and its keys read left to right, however you dragged.
-        const c0=tp(W/2,H/2),c1=tp(W/2+100,H/2);kb.a=Math.atan2(c1.y-c0.y,c1.x-c0.x);
+        const g0=tp(h0[5].x,h0[5].y),g1=tp(h0[8].x,h0[8].y),gu={x:g1.x-g0.x,y:g1.y-g0.y};
+        if(gk==='gun'&&Math.hypot(gu.x,gu.y)>1)kb.a=Math.atan2(gu.x,-gu.y); // number row is where your index finger points, like the shift arrow
+        else{const c0=tp(W/2,H/2),c1=tp(W/2+100,H/2);kb.a=Math.atan2(c1.y-c0.y,c1.x-c0.x)}
         const ca=Math.abs(Math.cos(kb.a)),sa=Math.abs(Math.sin(kb.a));kb.w=Math.min(1000/(ca+.5*sa),500/(sa+.5*ca));
       }
       // Lay the hand flat (four fingers straight) for a moment to set it. Backups: 6 seconds after the drag starts, or tap the screen.
