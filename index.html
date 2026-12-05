@@ -29,6 +29,11 @@ body.min .tabs,body.min #tip,body.min #stat,body.min #bar,body.min #out,body.min
 #stat{font-size:.875rem;color:var(--muted);min-height:2.4em;line-height:1.2}
 #bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 #bar label{display:flex;gap:8px;align-items:center;flex:1;min-width:0;color:var(--muted);font-size:.875rem}
+#more{flex-basis:100%}
+#more summary{cursor:pointer;color:var(--muted);font-size:.875rem;padding:6px 0}
+#moreBox{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
+#moreBox button{flex:1 1 40%}
+#moreBox label{flex:1 1 100%}
 #bar input[type=range]{flex:1;min-width:60px}
 textarea{width:100%;height:5.5em;resize:none;border-radius:12px;border:0;padding:10px 12px;background:var(--panel);color:var(--fg);font:1rem var(--font)}
 .row{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
@@ -50,15 +55,19 @@ textarea{width:100%;height:5.5em;resize:none;border-radius:12px;border:0;padding
 <div id="tip" aria-live="polite"></div>
 <div id="stat">Tap Start camera. Phone should look down at your hands from about 45 to 60 degrees.</div>
 <div id="bar">
-  <button id="side" type="button">Placement hand: Right</button>
-  <button id="flat" type="button">Flatten</button>
-  <button id="auto" type="button">Auto flatten</button>
-  <button id="flip" type="button">Flip camera</button>
-  <label>Keyboard see-through <input id="alpha" type="range" min="3" max="60" value="12"></label>
-  <label class="t-only">Tap sensitivity <input id="sens" type="range" min="15" max="70" value="35"></label>
-  <button id="reset" class="t-only" type="button">Reset keyboard</button>
+  <label class="t-only">Tap sensitivity (right = easier) <input id="sens" type="range" min="15" max="70" value="50"></label>
   <button id="cap" class="w-only" type="button" disabled>Convert ink to text</button>
   <button id="wipe" class="w-only" type="button">Clear ink</button>
+  <details id="more"><summary>More options</summary>
+    <div id="moreBox">
+      <button id="reset" class="t-only" type="button">Reset keyboard</button>
+      <button id="side" type="button">Placement hand: Right</button>
+      <button id="flat" type="button">Flatten</button>
+      <button id="auto" type="button">Auto flatten</button>
+      <button id="flip" type="button">Flip camera</button>
+      <label>Keyboard see-through <input id="alpha" type="range" min="3" max="60" value="12"></label>
+    </div>
+  </details>
 </div>
 <textarea id="out" aria-label="Typed text" placeholder="Text appears here"></textarea>
 <div class="row">
@@ -167,7 +176,7 @@ function track(){
     h.mpinch=!h.pinch&&isPlace(h)&&Math.hypot(h[4].x-h[12].x,h[4].y-h[12].y)<h.sc*.35;
     if(h.mpinch){h.pinch=true;mps.push(h)}
   });
-  const pp=locked&&mode==='type'?[]:pinches.filter(p=>mode==='write'||isPlace(p.h)).map(p=>tp(p.x,p.y)).sort((p,q)=>p.x-q.x); // pinch points on the flat plane
+  const pp=mode==='type'?[]:pinches.filter(p=>mode==='write'||isPlace(p.h)).map(p=>tp(p.x,p.y)).sort((p,q)=>p.x-q.x); // pinch points on the flat plane
 
   // Pull a surface out of nowhere. Pinch middle finger + thumb: that pins the top-left corner.
   // Pull the fingers apart, then drag out: middle finger = top-right, thumb = bottom-right.
@@ -222,20 +231,9 @@ function track(){
       kb.a=a;kb.r=.5;kb.w=Math.min(PW()*.98,Math.max(PW()*.2,fp*10));kb.cx=P.x;kb.cy=P.y;palm.done=true;lock=t+600;kbOn=true;if(mode==='type')locked=true;
     }
   }else palm=null;
-  // Two pinching hands set size, position and twist. One pinching hand drags.
-  if(pp.length>=2){
-    const[a,b]=pp;
-    kb.a=Math.atan2(b.y-a.y,b.x-a.x);
-    kb.w=Math.min(PW()*.98,Math.max(PW()*.2,Math.hypot(a.x-b.x,a.y-b.y)));
-    kb.cx=(a.x+b.x)/2;kb.cy=(a.y+b.y)/2;drag=null;
-  }else if(pp.length===1){
-    const p=pp[0];
-    drag=drag||{dx:kb.cx-p.x,dy:kb.cy-p.y};
-    kb.cx=p.x+drag.dx;kb.cy=p.y+drag.dy;
-  }else drag=null;
   if(pinches.length)lock=t+400;
   // Tap = a fast downward fingertip move that then stops. Key is where it stopped.
-  const thr=$('#sens').value/1000;
+  const thr=(85-$('#sens').value)/1000; // slider up = smaller flick counts
   const hover=new Set();
   hands.forEach((h,i)=>{
     if(h.pinch)return;
@@ -306,7 +304,7 @@ function ink(hands,pinches){
   marker();
 }
 
-function setKb(t){gs='idle';gcool=t+800;gst=0;if(mode==='type')locked=true;stat('Keyboard set. Swipe an open hand across it, or tap Clear keyboard, to clear.')}
+function setKb(t){gs='idle';gcool=t+800;gst=0;locked=true;stat(mode==='write'?'Board set. Draw on it. Tap Clear board to start a new one.':'Keyboard set. Swipe an open hand across it, or tap Clear keyboard, to clear.')}
 function marker(){if(gs==='pinned'){ctx.fillStyle='#ff6369';ctx.beginPath();ctx.arc(gS.x,gS.y,12,0,7);ctx.fill()}}
 
 function drawKb(hover,t){
@@ -330,7 +328,8 @@ function frame(){
     ctx.drawImage(vid,0,0,W,H);
     if(out.value!==lastTxt){lastTxt=out.value;peekUntil=performance.now()+2500;$('#peek').textContent=out.value.slice(-80).replace(/\n/g,' ')}
     $('#peek').style.opacity=performance.now()<peekUntil?1:0;
-    $('#clr').hidden=!(locked&&kbOn);
+    $('#clr').hidden=!(locked&&(mode==='write'||kbOn));
+    $('#clr').textContent=mode==='write'?'Clear board':'Clear keyboard';
     if(auto&&tilt){Hm=tiltMatrix();Hi=inv3(Hm);by0=0;by1=1000}
     if(cal||Hm){
       const q=cal||[ts(0,by0),ts(1000,by0),ts(1000,by1),ts(0,by1)];
@@ -358,8 +357,8 @@ function setMode(m){
   $('#tType').classList.toggle('on',m==='type');
   $('#tWrite').classList.toggle('on',m==='write');
   stat(m==='type'
-    ?'Pinch with both hands: pull apart to size, twist to rotate. Release to lock. Tap fingers down to type. Pinch with one hand to move it before it is set. Or hold one flat hand still for 1 second away from the keyboard to drop one there. Or pinch middle finger + thumb to pin a corner, pull apart, drag out (this also flattens to the surface), then lay your hand flat to set it (or wait 6 seconds, or tap the screen). Once set it stays put; swipe an open hand across it, or tap Clear keyboard, to clear it.'
-    :'Write by pointing one finger, or pinch thumb + index like holding a pencil. Wipe with an open hand to erase. Pinch with both hands to move, size and twist the drawing. Pinch middle finger + thumb, pull apart and drag out to set the board. Tap Convert when done.');
+    ?'Tap fingers down to type. Or hold one flat hand still for 1 second away from the keyboard to drop one there. Or pinch middle finger + thumb to pin a corner, pull apart, drag out (this also flattens to the surface), then lay your hand flat to set it (or wait 6 seconds, or tap the screen). Once set it stays put; swipe an open hand across it, or tap Clear keyboard, to clear it.'
+    :'Write by pointing one finger, or pinch thumb + index like holding a pencil. Wipe with an open hand to erase. Pinch with both hands to move, size and twist the drawing. Pinch middle finger + thumb, pull apart and drag out the board, then lay your hand flat to set it (or wait 6 seconds, or tap the screen). Once set it stays put. Tap Convert when done.');
 }
 
 let face='environment';
@@ -404,11 +403,20 @@ $('#go').onclick=async()=>{
   }
 };
 $('#side').onclick=()=>{pl=pl==='Right'?'Left':'Right';$('#side').textContent='Placement hand: '+pl};
-$('#clr').onclick=()=>{locked=false;kbOn=false;spts=[];gs='idle';stat('Keyboard cleared. Drag out a new one.')};
+$('#clr').onclick=()=>{
+  locked=false;spts=[];gs='idle';
+  if(mode==='write'){Hm=Hi=cal=null;auto=false;by0=0;by1=1000;strokes.length=0;cur=null;$('#flat').textContent='Flatten';$('#auto').textContent='Auto flatten';stat('Board cleared. Drag out a new one.')}
+  else{kbOn=false;stat('Keyboard cleared. Drag out a new one.')}
+};
 $('#min').onclick=()=>{const m=document.body.classList.toggle('min');$('#min').textContent=m?'Show controls':'Hide controls'};
 $('#tType').onclick=()=>setMode('type');
 $('#tWrite').onclick=()=>setMode('write');
-$('#reset').onclick=()=>{if(kb){locked=false;kbOn=true;resetKb()}};
+$('#reset').onclick=()=>{
+  if(!kb)return;
+  Hm=Hi=cal=null;auto=false;by0=0;by1=1000;locked=false;kbOn=true;gs='idle';spts=[];
+  $('#flat').textContent='Flatten';$('#auto').textContent='Auto flatten';
+  resetKb();stat('Keyboard reset. Drag out a new one.');
+};
 $('#auto').onclick=async()=>{
   if(auto){auto=false;Hm=Hi=null;$('#auto').textContent='Auto flatten';by0=0;by1=1000;strokes.length=0;cur=null;resetKb();setMode(mode);return}
   if(!W)return;
