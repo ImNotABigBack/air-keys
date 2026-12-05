@@ -59,6 +59,7 @@ textarea{width:100%;height:5.5em;resize:none;border-radius:12px;border:0;padding
   <button id="cap" class="w-only" type="button" disabled>Convert ink to text</button>
   <button id="wipe" class="w-only" type="button">Clear ink</button>
   <details id="more"><summary>More options</summary>
+    <button id="dbg" type="button">Debug text: on</button>
     <div id="moreBox">
       <button id="reset" class="t-only" type="button">Reset keyboard</button>
       <button id="side" type="button">Placement hand: Right</button>
@@ -85,7 +86,7 @@ let W=0,H=0,kb=null,lm=null,mode='type',drag=null,lock=0,busy=false;
 const S={},flash={};
 
 // Flatten: a homography maps a flat 1000x1000 plane onto the screen, so keys and ink lie on the surface in perspective.
-let dq=null,dok=false,Hm=null,Hi=null,cal=null,palm=null,auto=false,tilt=null,lastTxt='',peekUntil=0,pl='Right',locked=false,kbOn=true,spts=[],gs='idle',gt=0,gd=0,gst=0,gS=null,gB=null,gcool=0,seen=0,by0=0,by1=1000,ep=null;
+let dbg=true,dbgTxt='',dq=null,dok=false,Hm=null,Hi=null,cal=null,palm=null,auto=false,tilt=null,lastTxt='',peekUntil=0,pl='Right',locked=false,kbOn=true,spts=[],gs='idle',gt=0,gd=0,gst=0,gS=null,gB=null,gcool=0,seen=0,by0=0,by1=1000,ep=null;
 const PW=()=>Hm?1000:W,PH=()=>Hm?1000:H;
 const mapP=(M,x,y)=>{const d=M[6]*x+M[7]*y+M[8];return{x:(M[0]*x+M[1]*y+M[2])/d,y:(M[3]*x+M[4]*y+M[5])/d}};
 const ts=(x,y)=>Hm?mapP(Hm,x/1000,y/1000):{x,y};
@@ -195,8 +196,9 @@ function track(){
     }
   }else{while(spts.length&&t-spts[0].t>300)spts.shift()}
   const h0=hands.find(isPlace);
+  if(dbg){const d=hands.map(h=>h.side[0]+(isPlace(h)?'*':'')+' mp'+(Math.hypot(h[4].x-h[12].x,h[4].y-h[12].y)/h.sc).toFixed(2)).join(' | ');dbgTxt=`hands ${hands.length}/${found.length} ${d} gs:${gs} lock:${locked?1:0} kb:${kbOn?1:0}`}
   if(gs==='idle'){
-    if(!locked&&mps.length&&t>gcool){const h=mps[0];gs='pinned';gt=t;gS={x:(h[4].x+h[12].x)/2,y:(h[4].y+h[12].y)/2};stat('Corner pinned. Pull your fingers apart, then drag out.')}
+    if(mps.length&&t>gcool){const h=mps[0];locked=false;gs='pinned';gt=t;gS={x:(h[4].x+h[12].x)/2,y:(h[4].y+h[12].y)/2};stat('Corner pinned. Pull your fingers apart, then drag out.')}
   }else if(!h0){if(t-gt>1500)gs='idle'}
   else{
     gt=t;lock=t+400;
@@ -337,6 +339,7 @@ function frame(){
     $('#clr').hidden=!(mode==='write'?(locked||Hm):kbOn);
     $('#clr').textContent=mode==='write'?'Clear board':'Clear keyboard';
     if(auto&&tilt){Hm=tiltMatrix();Hi=inv3(Hm);by0=0;by1=1000}
+    if(dbg&&dbgTxt){ctx.save();ctx.font='600 14px system-ui';ctx.fillStyle='#fff';ctx.strokeStyle='#000';ctx.lineWidth=3;ctx.textAlign='left';ctx.strokeText(dbgTxt,8,H-10);ctx.fillText(dbgTxt,8,H-10);ctx.restore()}
     if(gs==='pinned'&&gS){ctx.fillStyle='#7dd3fc';ctx.beginPath();ctx.arc(gS.x,gS.y,12,0,7);ctx.fill()}
     if(gs==='drag'&&dq&&!locked){ // live feedback: blue = good shape, red = too squashed, keep spreading
       ctx.strokeStyle=ctx.fillStyle=dok?'#7dd3fc':'#ff6369';ctx.lineWidth=3;
@@ -421,6 +424,7 @@ $('#clr').onclick=()=>{
   if(mode==='write'){Hm=Hi=cal=null;auto=false;by0=0;by1=1000;strokes.length=0;cur=null;$('#flat').textContent='Flatten';$('#auto').textContent='Auto flatten';stat('Board cleared. Drag out a new one.')}
   else{kbOn=false;stat('Keyboard cleared. Drag out a new one.')}
 };
+$('#dbg').onclick=()=>{dbg=!dbg;$('#dbg').textContent='Debug text: '+(dbg?'on':'off')};
 $('#min').onclick=()=>{const m=document.body.classList.toggle('min');$('#min').textContent=m?'Show controls':'Hide controls'};
 $('#tType').onclick=()=>setMode('type');
 $('#tWrite').onclick=()=>setMode('write');
