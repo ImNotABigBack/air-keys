@@ -293,6 +293,7 @@ function track(){
   }
   if(mode==='type'&&!locked&&gs==='idle'){ // two-finger box: pointers together at top centre, spread for width, pull down, bring back together
     const ps=hands.filter(h=>!h.pinch&&ext(h,8,6)&&!ext(h,12,10)&&!ext(h,16,14)&&!ext(h,20,18)).filter(h=>[12,16,20].every(g=>Math.hypot(h[8].x-h[g].x,h[8].y-h[g].y)>h.sc*.25)).sort((a,b)=>a[8].x-b[8].x);
+    if(showDbg)dbgTxt+=` | box:${tf.s} pointing:${hands.filter(h=>ext(h,8,6)).length} ok:${ps.length}`;
     if(ps.length===2){
       const A=ps[0][8],B=ps[1][8],sc=(ps[0].sc+ps[1].sc)/2,d=Math.hypot(A.x-B.x,A.y-B.y),my=(A.y+B.y)/2;
       lock=t+400;tf.last=t;
