@@ -66,7 +66,7 @@ let W=0,H=0,kb=null,lm=null,mode='type',drag=null,lock=0,busy=false;
 const S={},flash={};
 
 // Flatten: a homography maps a flat 1000x1000 plane onto the screen, so keys and ink lie on the surface in perspective.
-let Hm=null,Hi=null,cal=null,palm=null,auto=false,tilt=null,gs='idle',gt=0,gd=0,gS=null,gcool=0,seen=0,by0=0,by1=1000,ep=null;
+let Hm=null,Hi=null,cal=null,palm=null,auto=false,tilt=null,gs='idle',gt=0,gd=0,gst=0,gS=null,gcool=0,seen=0,by0=0,by1=1000,ep=null;
 const PW=()=>Hm?1000:W,PH=()=>Hm?1000:H;
 const mapP=(M,x,y)=>{const d=M[6]*x+M[7]*y+M[8];return{x:(M[0]*x+M[1]*y+M[2])/d,y:(M[3]*x+M[4]*y+M[5])/d}};
 const ts=(x,y)=>Hm?mapP(Hm,x/1000,y/1000):{x,y};
@@ -150,7 +150,7 @@ function track(){
 
   // Pull a surface out of nowhere. Pinch middle finger + thumb: that pins the top-left corner.
   // Pull the fingers apart, then drag out: middle finger = top-right, thumb = bottom-right.
-  // The four corners are the real rectangle on the floor, so they also give the perspective (flatten). Pinch again to lock.
+  // The four corners are the real rectangle on the floor, so they also give the perspective (flatten). A fully flat hand locks.
   const h0=hands[0];
   if(gs==='idle'){
     if(mps.length&&t>gcool){const h=mps[0];gs='pinned';gt=t;gS={x:(h[4].x+h[12].x)/2,y:(h[4].y+h[12].y)/2};stat('Corner pinned. Pull your fingers apart, then drag out.')}
@@ -158,7 +158,7 @@ function track(){
   else{
     gt=t;lock=t+400;
     const d=Math.hypot(h0[4].x-h0[12].x,h0[4].y-h0[12].y);
-    if(gs==='pinned'){if(d>h0.sc*.6){gs='drag';gd=t;if(mode==='write'){strokes.length=0;cur=null}}}
+    if(gs==='pinned'){if(d>h0.sc*.6){gs='drag';gd=t;gst=0;if(mode==='write'){strokes.length=0;cur=null}}}
     else{
       const A=h0[12],B=h0[4];
       let q=[gS,{x:A.x,y:A.y},{x:B.x,y:B.y},{x:gS.x+B.x-A.x,y:gS.y+B.y-A.y}];
@@ -170,7 +170,9 @@ function track(){
         Hm=mul3(m,[1,0,0,0,2,-.5,0,0,1]);Hi=inv3(Hm);by0=250;by1=750;auto=false;$('#auto').textContent='Auto flatten';$('#flat').textContent='Unflatten';
         kb.cx=500;kb.cy=500;kb.w=1000;kb.r=.5;kb.a=0;
       }
-      if(t-gd>500&&d<h0.sc*.35){gs='idle';gcool=t+800;stat('Locked.')}
+      // Lay the whole hand flat (all five fingers straight) for a moment to lock.
+      const flat5=ext(h0,4,3)&&ext(h0,8,6)&&ext(h0,12,10)&&ext(h0,16,14)&&ext(h0,20,18);
+      if(flat5){if(!gst)gst=t;else if(t-gst>400&&t-gd>600){gs='idle';gcool=t+800;gst=0;stat('Locked.')}}else gst=0;
     }
   }
   if(mode==='write'){ink(hands,pp);return}
@@ -317,7 +319,7 @@ function setMode(m){
   $('#tType').classList.toggle('on',m==='type');
   $('#tWrite').classList.toggle('on',m==='write');
   stat(m==='type'
-    ?'Pinch with both hands: pull apart to size, twist to rotate. Release to lock. Tap fingers down to type. Pinch with one hand to move it. Or hold one flat hand still for 1 second away from the keyboard to drop one there. Or pinch middle finger + thumb to pin a corner, pull apart, drag out (this also flattens to the surface), pinch again to lock. It starts at hand size and stretches as far as you slide.'
+    ?'Pinch with both hands: pull apart to size, twist to rotate. Release to lock. Tap fingers down to type. Pinch with one hand to move it. Or hold one flat hand still for 1 second away from the keyboard to drop one there. Or pinch middle finger + thumb to pin a corner, pull apart, drag out (this also flattens to the surface), then lay your whole hand flat to lock. It starts at hand size and stretches as far as you slide.'
     :'Write by pointing one finger, or pinch thumb + index like holding a pencil. Wipe with an open hand to erase. Pinch with both hands to move, size and twist the drawing. Pinch middle finger + thumb, pull apart and drag out to set the board. Tap Convert when done.');
 }
 
