@@ -129,7 +129,8 @@ function track(){
     if(Math.hypot(vx,vy)>u){
       let a=Math.atan2(vy,vx);
       if(Math.abs(a)>Math.PI/2)a+=a>0?-Math.PI:Math.PI; // keep text upright when sliding leftward
-      kb.a=a;kb.w=u*10;
+      kb.a=a;kb.w=Math.min(PW()*.98,Math.max(u*10,Math.hypot(vx,vy))); // hand-fitted minimum, stretches with the slide
+      
       kb.cx=mdrag.x+Math.cos(a)*kb.w/2-Math.sin(a)*kb.w/4;
       kb.cy=mdrag.y+Math.sin(a)*kb.w/2+Math.cos(a)*kb.w/4;
     }
@@ -239,7 +240,7 @@ function setMode(m){
   $('#tType').classList.toggle('on',m==='type');
   $('#tWrite').classList.toggle('on',m==='write');
   stat(m==='type'
-    ?'Pinch with both hands: pull apart to size, twist to rotate. Release to lock. Tap fingers down to type. Pinch with one hand to move it. Or pinch middle finger + thumb and slide to draw a keyboard sized to your hand.'
+    ?'Pinch with both hands: pull apart to size, twist to rotate. Release to lock. Tap fingers down to type. Pinch with one hand to move it. Or pinch middle finger + thumb and slide to draw a keyboard. It starts at hand size and stretches as far as you slide.'
     :'Point one finger (other fingers curled) and write big on the floor. Open your hand to lift the pen. Pinch with both hands to move, size and twist the drawing. Tap Convert when done.');
 }
 
