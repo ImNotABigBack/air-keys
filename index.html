@@ -53,13 +53,14 @@ textarea{width:100%;height:5.5em;resize:none;border-radius:12px;border:0;padding
   <div id="peek" aria-live="off"></div>
 </div>
 <div id="tip" aria-live="polite"></div>
-<div id="stat">Build 6. Tap Start camera. Phone should look down at your hands from about 45 to 60 degrees.</div>
+<div id="stat">Build 7. Tap Start camera. Phone should look down at your hands from about 45 to 60 degrees.</div>
 <div id="bar">
   <label class="t-only">Tap sensitivity (right = easier) <input id="sens" type="range" min="15" max="70" value="50"></label>
   <button id="cap" class="w-only" type="button" disabled>Convert ink to text</button>
   <button id="wipe" class="w-only" type="button">Clear ink</button>
   <details id="more"><summary>More options</summary>
     <label>Aim offset (moves where taps land; slide right = lower on screen) <input id="aim" type="range" min="-60" max="60" value="0"></label>
+    <button id="swBtn" type="button">Swipe typing: on</button>
     <button id="rotL" type="button">Rotate left</button>
     <button id="rotR" type="button">Rotate right</button>
     <button id="rot180" type="button">Flip upside down</button>
@@ -152,6 +153,30 @@ function inKb(sx,sy){
   if(!kbOn)return false;
   const q=tp(sx,sy),dx=q.x-kb.cx,dy=q.y-kb.cy,c=Math.cos(kb.a),n=Math.sin(kb.a);
   return Math.abs(dx*c+dy*n)<=kb.w/2&&Math.abs(-dx*n+dy*c)<=kb.w*kb.r/2;
+}
+// Swipe typing: pinch thumb + index, glide over the letters, release. The path is matched against a built-in word list.
+const WL='the be to of and a in that have i it for not on with he as you do at this but his by from they we say her she or an will my one all would there their what so up out if about who get which go me when make can like time no just him know take people into year your good some could them see other than then now look only come its over think also back after use two how our work first well way even new want because any these give day most us is are was were been has had did said am very much more many such here through where must long great little right still own too same tell does set three again off home read hand large end put while mean old turn why ask men went need change light kind move live found study learn should world high every near add food between below country plant last school father keep tree never start city earth eye grow open walk white sea begin got example paper group always music those both mark often letter until mile river car feet care second book carry took science eat room friend began idea fish mountain north once base hear horse cut sure watch color face wood main enough plain girl usual young ready above ever red list though feel talk bird soon body dog family direct pose leave song measure state product black short numeral class wind question happen complete ship area half rock order fire south problem piece told knew pass since top whole king space heard best hour better true during hundred five remember step early hold west ground interest reach fast verb sing listen six table travel less morning ten simple several vowel toward war lay against pattern slow center love person money serve appear road map rain rule govern pull cold notice voice unit power town fine certain fly fall lead cry dark machine note wait plan figure star box noun field rest correct able pound done beauty drive stood contain front teach week final gave green oh quick develop ocean warm free minute strong special mind behind clear tail produce fact street inch multiply nothing course stay wheel full force blue object decide surface deep moon island foot system busy test record boat common gold possible plane stead dry wonder laugh thousand ago ran check game shape equate hot miss brought heat snow tire bring yes distant fill east paint language among grand ball yet wave drop heart present heavy dance engine position arm wide sail material size vary settle speak weight general ice matter circle pair include divide syllable felt perhaps pick sudden count square reason length represent art subject region energy hunt probable bed brother egg ride cell believe fraction forest sit race window store summer train sleep prove lone leg exercise wall catch mount wish sky board joy winter sat written wild instrument kept glass grass cow job edge sign visit past soft fun bright gas weather month million bear finish happy hope flower clothe strange gone jump baby eight village meet root buy raise solve metal whether push seven paragraph third shall held hair describe cook floor either result burn hill safe cat century consider type law bit coast copy phrase silent tall sand soil roll temperature finger industry value fight lie beat excite natural view sense ear else quite broke case middle kill son lake moment scale loud spring observe child straight consonant nation dictionary milk speed method organ pay age section dress cloud surprise quiet stone tiny climb cool design poor lot experiment bottom key iron single stick flat twenty skin smile crease hole trade melody trip office receive row mouth exact symbol die least trouble shout except wrote seed tone join suggest clean break lady yard rise bad blow oil blood touch grew cent mix team wire cost lost brown wear garden equal sent choose fell fit flow fair bank collect save control decimal gentle woman captain practice separate difficult doctor please protect noon whose locate ring character insect caught period indicate radio spoke atom human history effect electric expect crop modern element hit student corner party supply bone rail imagine provide agree thus capital chair danger fruit rich thick soldier process operate guess necessary sharp wing create neighbor wash bat rather crowd corn compare poem string bell depend meat rub tube famous dollar stream fear sight thin triangle planet hurry chief colony clock mine tie enter major fresh search send yellow gun allow print dead spot desert suit current lift rose continue block chart hat sell success company subtract event particular deal swim term opposite wife shoe shoulder spread arrange camp invent cotton born determine quart nine truck noise level chance gather shop stretch throw shine property column molecule select wrong gray repeat require broad prepare salt nose plural anger claim continent oxygen sugar death pretty skill women season solution magnet silver thank branch match suffix especially fig afraid huge sister steel discuss forward similar guide experience score apple bought led pitch coat mass card band rope slip win dream evening condition feed tool total basic smell valley nor double seat arrive master track parent shore division sheet substance favor connect post spend chord fat glad original share station dad bread charge proper bar offer segment slave duck instant market degree populate chick dear enemy reply drink occur support speech nature range steam motion path liquid log meant quotient teeth shell neck hello thanks sorry okay maybe today tomorrow yesterday night phone email message typing keyboard camera tap swipe write writing words sentence'.split(' ');
+let swOn=true,sw=null,swTrail=[];
+function toLocal(sx,sy){const q=tp(sx,sy),dx=q.x-kb.cx,dy=q.y-kb.cy,c=Math.cos(kb.a),n=Math.sin(kb.a);return{x:dx*c+dy*n,y:-dx*n+dy*c}}
+function resample(pts,n){
+  let len=0;const d=[0];for(let i=1;i<pts.length;i++){len+=Math.hypot(pts[i].x-pts[i-1].x,pts[i].y-pts[i-1].y);d.push(len)}
+  if(!len)return Array(n).fill(pts[0]);
+  const out=[];let j=1;
+  for(let k=0;k<n;k++){const t=len*k/(n-1);while(j<pts.length-1&&d[j]<t)j++;const a=pts[j-1],b=pts[j],u=Math.min(1,Math.max(0,(t-d[j-1])/((d[j]-d[j-1])||1)));out.push({x:a.x+(b.x-a.x)*u,y:a.y+(b.y-a.y)*u})}
+  return out;
+}
+function decodeSwipe(path){
+  const C={};keys().forEach(k=>{if(/^[A-Z]$/.test(k.c))C[k.c.toLowerCase()]={x:k.px+k.pw/2,y:k.py+k.ph/2}});
+  const u=kb.w/10,N=32,R=resample(path,N),a0=path[0],b0=path[path.length-1],best=[];
+  WL.forEach((w,i)=>{
+    const f=C[w[0]],l=C[w[w.length-1]];if(!f||!l)return;
+    if(Math.hypot(f.x-a0.x,f.y-a0.y)>u*1.8||Math.hypot(l.x-b0.x,l.y-b0.y)>u*1.8)return;
+    const pts=[];for(const ch of w){const c=C[ch];if(!c)return;const q=pts[pts.length-1];if(!q||q.x!==c.x||q.y!==c.y)pts.push(c)}
+    if(pts.length===1)pts.push({x:pts[0].x+1,y:pts[0].y});
+    const I=resample(pts,N);let sum=0;for(let k=0;k<N;k++)sum+=Math.hypot(I[k].x-R[k].x,I[k].y-R[k].y);
+    best.push({w,s:sum/N/u+.12*Math.log(i+2)/Math.log(WL.length)});
+  });
+  return best.sort((a,b)=>a.s-b.s).slice(0,3);
 }
 function press(k,t){
   const c=k.c;
@@ -258,6 +283,21 @@ function track(){
   }else palm=null;
   if(pinches.length)lock=t+400;
   // Tap = a fast downward fingertip move that then stops. Key is where it stopped.
+  if(swOn&&mode==='type'&&kbOn){
+    const ph=hands.find(h=>h.pinch);
+    if(ph){
+      if(!sw)sw={pts:[],last:t};
+      sw.pts.push(toLocal(ph[8].x,ph[8].y));sw.last=t;swTrail.push({x:ph[8].x,y:ph[8].y});if(swTrail.length>90)swTrail.shift();lock=t+400;
+    }else if(sw&&t-sw.last>150){
+      const P=sw.pts;sw=null;swTrail=[];
+      let len=0;for(let i=1;i<P.length;i++)len+=Math.hypot(P[i].x-P[i-1].x,P[i].y-P[i-1].y);
+      if(P.length>=4&&len>kb.w/10*.8){
+        const r=decodeSwipe(P);
+        if(r.length){out.value+=r[0].w+' ';flash[' ']=t+160;stat('Swiped: '+r[0].w+(r.length>1?'   (also: '+r.slice(1).map(x=>x.w).join(', ')+')':''))}
+        else stat('No word matched that swipe. Start on the first letter and end on the last.');
+      }
+    }
+  }
   const thr=(85-$('#sens').value)/1000; // slider up = smaller flick counts
   const hover=new Set();
   hands.forEach((h,i)=>{
@@ -275,6 +315,7 @@ function track(){
     }
   });
   if(kbOn)drawKb(hover,t);
+  if(swTrail.length>1){ctx.save();ctx.strokeStyle='#7dd3fc';ctx.lineWidth=6;ctx.lineCap=ctx.lineJoin='round';ctx.beginPath();swTrail.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.stroke();ctx.restore()}
   marker();
   hands.forEach(h=>[4,8,12,16,20].forEach(f=>{
     ctx.fillStyle=h.pinch?'#ff6369':'#ffffff';
@@ -392,7 +433,7 @@ function setMode(m){
   $('#tType').classList.toggle('on',m==='type');
   $('#tWrite').classList.toggle('on',m==='write');
   stat(m==='type'
-    ?'Easiest: tap the screen where you want the keyboard. Or make a finger gun (index and thumb out, other fingers curled), hold still, then drag your hand across the floor; drop your thumb to set it. Tap fingers down to type. Rotate and Clear are under More options.'
+    ?'Easiest: tap the screen where you want the keyboard. Or make a finger gun (index and thumb out, other fingers curled), hold still, then drag your hand across the floor; drop your thumb to set it. Tap fingers down to type, or swipe-type: pinch thumb + index, glide over the letters of a word, release. Rotate and Clear are under More options.'
     :'Write by pointing one finger, or pinch thumb + index like holding a pencil. Wipe with an open hand to erase. Pinch with both hands to move, size and twist the drawing. Make a finger gun, hold still, drag out the board, then drop your thumb to set it (or wait 6 seconds, or tap the screen). Once set it stays put. Tap Convert when done.');
 }
 
@@ -443,6 +484,7 @@ $('#clr').onclick=()=>{
   if(mode==='write'){Hm=Hi=cal=null;auto=false;by0=0;by1=1000;strokes.length=0;cur=null;$('#flat').textContent='Flatten';$('#auto').textContent='Auto flatten';stat('Board cleared. Drag out a new one.')}
   else{kbOn=false;stat('Keyboard cleared. Drag out a new one.')}
 };
+$('#swBtn').onclick=()=>{swOn=!swOn;sw=null;swTrail=[];$('#swBtn').textContent='Swipe typing: '+(swOn?'on':'off')};
 $('#rotL').onclick=()=>{kb.a-=Math.PI/12};$('#rotR').onclick=()=>{kb.a+=Math.PI/12};$('#rot180').onclick=()=>{kb.a+=Math.PI};
 $('#dbgBtn').onclick=()=>{showDbg=!showDbg;$('#dbgBtn').textContent='Debug text: '+(showDbg?'on':'off')};
 $('#min').onclick=()=>{const m=document.body.classList.toggle('min');$('#min').textContent=m?'Show controls':'Hide controls'};
