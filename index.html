@@ -183,12 +183,13 @@ function track(){
   // The four corners are the real rectangle on the floor, so they also give the perspective (flatten). A fully flat hand locks.
   // Once set, the keyboard stays put. Swipe an open hand to the left across it to clear it and drag out a new one.
   // Swipe: any open-ish hand (3+ fingers out), either hand. Points expire by time, so a flickering hand does not reset the swipe.
-  const op=mode==='type'&&locked&&hands.find(h=>!h.pinch&&[[8,6],[12,10],[16,14],[20,18]].filter(f=>ext(h,f[0],f[1])).length>=3);
+  const op=mode==='type'&&kbOn&&gs==='idle'&&hands.find(h=>!h.pinch&&[[8,6],[12,10],[16,14],[20,18]].filter(f=>ext(h,f[0],f[1])).length>=2);
   if(op){
     spts.push({t,x:op[9].x,y:op[9].y,s:op.size});
-    while(spts.length&&t-spts[0].t>800)spts.shift();
+    while(spts.length&&t-spts[0].t>500)spts.shift();
     const a=spts[0],b=spts[spts.length-1],dx=b.x-a.x,dy=b.y-a.y;
-    if(spts.length>2&&Math.abs(dx)>b.s*.9&&Math.abs(dy)<Math.abs(dx)&&spts.some(p=>inKb(p.x,p.y))){
+    if(Math.abs(dx)>b.s*.6)lock=t+300; // hand sweeping: do not type
+    if(spts.length>2&&Math.abs(dx)>b.s*1.4&&Math.abs(dy)<Math.abs(dx)){
       locked=false;kbOn=false;spts=[];gs='idle';gcool=t+800;lock=t+600;
       stat('Keyboard cleared. Drag out a new one.');
     }
@@ -332,7 +333,7 @@ function frame(){
     ctx.drawImage(vid,0,0,W,H);
     if(out.value!==lastTxt){lastTxt=out.value;peekUntil=performance.now()+2500;$('#peek').textContent=out.value.slice(-80).replace(/\n/g,' ')}
     $('#peek').style.opacity=performance.now()<peekUntil?1:0;
-    $('#clr').hidden=!(locked&&(mode==='write'||kbOn));
+    $('#clr').hidden=!(mode==='write'?(locked||Hm):kbOn);
     $('#clr').textContent=mode==='write'?'Clear board':'Clear keyboard';
     if(auto&&tilt){Hm=tiltMatrix();Hi=inv3(Hm);by0=0;by1=1000}
     if(cal||(gs==='drag'&&Hm&&!locked)){ // outline only while calibrating or dragging out, never as a leftover box
