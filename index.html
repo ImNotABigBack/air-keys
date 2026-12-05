@@ -62,7 +62,7 @@ let W=0,H=0,kb=null,lm=null,mode='type',drag=null,lock=0,busy=false;
 const S={},flash={};
 
 // Flatten: a homography maps a flat 1000x1000 plane onto the screen, so keys and ink lie on the surface in perspective.
-let Hm=null,Hi=null,cal=null,mdrag=null,fpAvg=0;
+let Hm=null,Hi=null,cal=null,mdrag=null,fpAvg=0,palm=null;
 const PW=()=>Hm?1000:W,PH=()=>Hm?1000:H;
 const mapP=(M,x,y)=>{const d=M[6]*x+M[7]*y+M[8];return{x:(M[0]*x+M[1]*y+M[2])/d,y:(M[3]*x+M[4]*y+M[5])/d}};
 const ts=(x,y)=>Hm?mapP(Hm,x/1000,y/1000):{x,y};
@@ -94,6 +94,15 @@ function hit(sx,sy){
   const lx=dx*c+dy*s,ly=-dx*s+dy*c;
   return keys().find(k=>lx>=k.px&&lx<=k.px+k.pw&&ly>=k.py&&ly<=k.py+k.ph);
 }
+// Knuckle spacing on the flat plane: our measure of finger width.
+function pitch(h){
+  const K=[5,9,13,17].map(i=>tp(h[i].x,h[i].y)),d=i=>Math.hypot(K[i+1].x-K[i].x,K[i+1].y-K[i].y);
+  return(d(0)+d(1)+d(2))/3;
+}
+function inKb(sx,sy){
+  const q=tp(sx,sy),dx=q.x-kb.cx,dy=q.y-kb.cy,c=Math.cos(kb.a),n=Math.sin(kb.a);
+  return Math.abs(dx*c+dy*n)<=kb.w/2&&Math.abs(-dx*n+dy*c)<=kb.w/4;
+}
 function press(k,t){
   const c=k.c;
   if(c==='⌫')out.value=out.value.slice(0,-1);
@@ -120,8 +129,7 @@ function track(){
   // Middle+thumb pinch, then slide: key size comes from your knuckle spacing, row direction from the slide.
   if(mps.length){
     const h=mps[0],P=tp((h[4].x+h[12].x)/2,(h[4].y+h[12].y)/2);
-    const K=[5,9,13,17].map(i=>tp(h[i].x,h[i].y)),d=(i)=>Math.hypot(K[i+1].x-K[i].x,K[i+1].y-K[i].y);
-    const fp=(d(0)+d(1)+d(2))/3;
+    const fp=pitch(h);
     fpAvg=fpAvg?fpAvg*.8+fp*.2:fp;
     const u=Math.min(PW()*.12,Math.max(PW()*.03,fpAvg));
     mdrag=mdrag||{x:P.x,y:P.y};
@@ -135,6 +143,18 @@ function track(){
       kb.cy=mdrag.y+Math.sin(a)*kb.w/2+Math.cos(a)*kb.w/4;
     }
   }else{mdrag=null;fpAvg=0}
+  // Flat hand held still for 1s, away from the keyboard: drop a keyboard under the hand, rotated and sized to it.
+  const fh=hands.find(h=>!h.pinch&&ext(h,8,6)&&ext(h,12,10)&&ext(h,16,14)&&ext(h,20,18));
+  if(fh&&hands.length===1&&!inKb(fh[9].x,fh[9].y)){
+    const P=tp(fh[9].x,fh[9].y),fp=pitch(fh);
+    if(!palm||Math.hypot(P.x-palm.x,P.y-palm.y)>fp)palm={x:P.x,y:P.y,t,done:false};
+    else if(!palm.done&&t-palm.t>1000){
+      const A=tp(fh[17].x,fh[17].y),B=tp(fh[5].x,fh[5].y);
+      let a=Math.atan2(B.y-A.y,B.x-A.x);
+      if(Math.abs(a)>Math.PI/2)a+=a>0?-Math.PI:Math.PI;
+      kb.a=a;kb.w=Math.min(PW()*.98,Math.max(PW()*.2,fp*10));kb.cx=P.x;kb.cy=P.y;palm.done=true;lock=t+600;
+    }
+  }else palm=null;
   // Two pinching hands set size, position and twist. One pinching hand drags.
   if(pp.length>=2){
     const[a,b]=pp;
@@ -240,7 +260,7 @@ function setMode(m){
   $('#tType').classList.toggle('on',m==='type');
   $('#tWrite').classList.toggle('on',m==='write');
   stat(m==='type'
-    ?'Pinch with both hands: pull apart to size, twist to rotate. Release to lock. Tap fingers down to type. Pinch with one hand to move it. Or pinch middle finger + thumb and slide to draw a keyboard. It starts at hand size and stretches as far as you slide.'
+    ?'Pinch with both hands: pull apart to size, twist to rotate. Release to lock. Tap fingers down to type. Pinch with one hand to move it. Or hold one flat hand still for 1 second away from the keyboard to drop one there, or pinch middle finger + thumb and slide to draw one. It starts at hand size and stretches as far as you slide.'
     :'Point one finger (other fingers curled) and write big on the floor. Open your hand to lift the pen. Pinch with both hands to move, size and twist the drawing. Tap Convert when done.');
 }
 
