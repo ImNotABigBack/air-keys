@@ -20,6 +20,7 @@ button:focus-visible,textarea:focus-visible{outline:3px solid var(--key);outline
 #stage{position:relative;flex:1;min-height:0;background:#000;border-radius:14px;overflow:hidden;display:grid;place-items:center}
 canvas{width:100%;height:100%;object-fit:contain;display:block}
 #go{position:absolute;inset:auto 16px 16px;}
+#tip{font-size:.875rem;color:var(--accent);min-height:1.2em}
 #stat{font-size:.875rem;color:var(--muted);min-height:2.4em;line-height:1.2}
 #bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 #bar label{display:flex;gap:8px;align-items:center;flex:1;min-width:0;color:var(--muted);font-size:.875rem}
@@ -38,9 +39,12 @@ textarea{width:100%;height:5.5em;resize:none;border-radius:12px;border:0;padding
   <canvas id="cv" width="16" height="9"></canvas>
   <button id="go" type="button">Start camera</button>
 </div>
+<div id="tip" aria-live="polite"></div>
 <div id="stat">Tap Start camera. Phone should look down at your hands from about 45 to 60 degrees.</div>
 <div id="bar">
   <button id="flat" type="button">Flatten</button>
+  <button id="auto" type="button">Auto flatten</button>
+  <button id="flip" type="button">Flip camera</button>
   <label class="t-only">Tap sensitivity <input id="sens" type="range" min="15" max="70" value="35"></label>
   <button id="reset" class="t-only" type="button">Reset keyboard</button>
   <button id="cap" class="w-only" type="button" disabled>Convert ink to text</button>
@@ -62,11 +66,28 @@ let W=0,H=0,kb=null,lm=null,mode='type',drag=null,lock=0,busy=false;
 const S={},flash={};
 
 // Flatten: a homography maps a flat 1000x1000 plane onto the screen, so keys and ink lie on the surface in perspective.
-let Hm=null,Hi=null,cal=null,mdrag=null,fpAvg=0,palm=null;
+let Hm=null,Hi=null,cal=null,palm=null,auto=false,tilt=null,gs='idle',gt=0,gd=0,gS=null,gcool=0,seen=0,by0=0,by1=1000,ep=null;
 const PW=()=>Hm?1000:W,PH=()=>Hm?1000:H;
 const mapP=(M,x,y)=>{const d=M[6]*x+M[7]*y+M[8];return{x:(M[0]*x+M[1]*y+M[2])/d,y:(M[3]*x+M[4]*y+M[5])/d}};
 const ts=(x,y)=>Hm?mapP(Hm,x/1000,y/1000):{x,y};
 const tp=(x,y)=>{if(!Hi)return{x,y};const q=mapP(Hi,x,y);return{x:q.x*1000,y:q.y*1000}};
+const mul3=(a,b)=>[0,1,2].flatMap(r=>[0,1,2].map(c=>a[r*3]*b[c]+a[r*3+1]*b[3+c]+a[r*3+2]*b[6+c]));
+// Auto flatten: build the plane-to-screen homography from the phone's tilt (deviceorientation).
+// Back camera pitch below horizon: sin(p) = cos(gamma)*cos(beta). Roll comes from where gravity points in the image.
+// shortcut: assumes a typical iPhone lens (about 74 degree diagonal view) and a flat surface; plane scale is relative.
+function tiltMatrix(){
+  const b=tilt.b,g=tilt.g,A=(screen.orientation&&screen.orientation.angle||window.orientation||0)*Math.PI/180;
+  const s=Math.min(1,Math.max(.2,Math.cos(g)*Math.cos(b))),c=Math.sqrt(1-s*s);
+  const dx=Math.sin(g)*Math.cos(b),dy=-Math.sin(b);
+  const dr=dx*Math.cos(A)-dy*Math.sin(A),du=dx*Math.sin(A)+dy*Math.cos(A),n=Math.hypot(dr,du);
+  const rho=n<.15?0:Math.atan2(-dr/n,-du/n);
+  const F=Math.hypot(W,H)/2/.7536,cx=W/2,cy=H/2,sc=.7*Math.min(W,H)/F/s/1000;
+  const Mw=[F,cx*c,cx/s,0,-F*s+cy*c,cy/s,0,c,1/s];
+  const T=[1000*sc,0,-500*sc,0,-1000*sc,500*sc,0,0,1];
+  const cr=Math.cos(rho),sr=Math.sin(rho);
+  const R=[cr,-sr,cx-cx*cr+cy*sr,sr,cr,cy-cx*sr-cy*cr,0,0,1];
+  return mul3(R,mul3(Mw,T));
+}
 function inv3([a,b,c,d,e,f,g,h,i]){
   const A=e*i-f*h,B=f*g-d*i,C=d*h-e*g,det=a*A+b*B+c*C;
   return[A,c*h-b*i,b*f-c*e,B,a*i-c*g,c*d-a*f,C,b*g-a*h,a*e-b*d].map(v=>v/det);
@@ -86,8 +107,8 @@ L.push({c:'⌫',x:8,r:3,w:2},{c:' ',x:2,r:4,w:6,label:'space'},{c:'\n',x:8,r:4,w
 
 // Key rects are in the keyboard's own frame (origin at its center, unrotated).
 function keys(){
-  const u=kb.w/10,x0=-kb.w/2,y0=-kb.w/4;
-  return L.map(k=>({...k,px:x0+k.x*u,py:y0+k.r*u,pw:k.w*u,ph:u}));
+  const ux=kb.w/10,uy=kb.w*kb.r/5,x0=-kb.w/2,y0=-kb.w*kb.r/2;
+  return L.map(k=>({...k,px:x0+k.x*ux,py:y0+k.r*uy,pw:k.w*ux,ph:uy}));
 }
 function hit(sx,sy){
   const q=tp(sx,sy),dx=q.x-kb.cx,dy=q.y-kb.cy,c=Math.cos(kb.a),s=Math.sin(kb.a);
@@ -101,7 +122,7 @@ function pitch(h){
 }
 function inKb(sx,sy){
   const q=tp(sx,sy),dx=q.x-kb.cx,dy=q.y-kb.cy,c=Math.cos(kb.a),n=Math.sin(kb.a);
-  return Math.abs(dx*c+dy*n)<=kb.w/2&&Math.abs(-dx*n+dy*c)<=kb.w/4;
+  return Math.abs(dx*c+dy*n)<=kb.w/2&&Math.abs(-dx*n+dy*c)<=kb.w*kb.r/2;
 }
 function press(k,t){
   const c=k.c;
@@ -109,12 +130,13 @@ function press(k,t){
   else out.value+=/[A-Z]/.test(c)?c.toLowerCase():c;
   flash[c]=t+160;
 }
-function resetKb(){const w=PW(),h=PH();kb={cx:w/2,cy:h*.62,w:Math.min(w*.85,h*1.6),a:0}}
+function resetKb(){const w=PW(),h=PH();kb={cx:w/2,cy:h*.62,w:Math.min(w*.85,h*1.6),r:.5,a:0}}
 
 function track(){
   const t=performance.now();
   const r=lm.detectForVideo(vid,t);
   const hands=r.landmarks.map(h=>h.map(p=>({x:p.x*W,y:p.y*H})));
+  if(hands.length)seen=t;
   const pinches=[],mps=[];
   hands.forEach(h=>{
     h.sc=Math.hypot(h[0].x-h[9].x,h[0].y-h[9].y)||1;
@@ -125,34 +147,43 @@ function track(){
     if(h.mpinch){h.pinch=true;mps.push(h)}
   });
   const pp=pinches.map(p=>tp(p.x,p.y)).sort((p,q)=>p.x-q.x); // pinch points on the flat plane
-  if(mode==='write'){ink(hands,pp);return}
-  // Middle+thumb pinch, then slide: key size comes from your knuckle spacing, row direction from the slide.
-  if(mps.length){
-    const h=mps[0],P=tp((h[4].x+h[12].x)/2,(h[4].y+h[12].y)/2);
-    const fp=pitch(h);
-    fpAvg=fpAvg?fpAvg*.8+fp*.2:fp;
-    const u=Math.min(PW()*.12,Math.max(PW()*.03,fpAvg));
-    mdrag=mdrag||{x:P.x,y:P.y};
-    const vx=P.x-mdrag.x,vy=P.y-mdrag.y;
-    if(Math.hypot(vx,vy)>u){
-      let a=Math.atan2(vy,vx);
-      if(Math.abs(a)>Math.PI/2)a+=a>0?-Math.PI:Math.PI; // keep text upright when sliding leftward
-      kb.a=a;kb.w=Math.min(PW()*.98,Math.max(u*10,Math.hypot(vx,vy))); // hand-fitted minimum, stretches with the slide
-      
-      kb.cx=mdrag.x+Math.cos(a)*kb.w/2-Math.sin(a)*kb.w/4;
-      kb.cy=mdrag.y+Math.sin(a)*kb.w/2+Math.cos(a)*kb.w/4;
+
+  // Pull a surface out of nowhere. Pinch middle finger + thumb: that pins the top-left corner.
+  // Pull the fingers apart, then drag out: middle finger = top-right, thumb = bottom-right.
+  // The four corners are the real rectangle on the floor, so they also give the perspective (flatten). Pinch again to lock.
+  const h0=hands[0];
+  if(gs==='idle'){
+    if(mps.length&&t>gcool){const h=mps[0];gs='pinned';gt=t;gS={x:(h[4].x+h[12].x)/2,y:(h[4].y+h[12].y)/2};stat('Corner pinned. Pull your fingers apart, then drag out.')}
+  }else if(!h0){if(t-gt>1500)gs='idle'}
+  else{
+    gt=t;lock=t+400;
+    const d=Math.hypot(h0[4].x-h0[12].x,h0[4].y-h0[12].y);
+    if(gs==='pinned'){if(d>h0.sc*.6){gs='drag';gd=t;if(mode==='write'){strokes.length=0;cur=null}}}
+    else{
+      const A=h0[12],B=h0[4];
+      let q=[gS,{x:A.x,y:A.y},{x:B.x,y:B.y},{x:gS.x+B.x-A.x,y:gS.y+B.y-A.y}];
+      const cr=(q[1].x-q[0].x)*(q[2].y-q[1].y)-(q[1].y-q[0].y)*(q[2].x-q[1].x);
+      if(cr<0)q=[q[1],q[0],q[3],q[2]]; // dragged leftward: swap sides
+      const m=quadMatrix(q);
+      if(Math.abs(cr)>W*W*.002&&m.every(isFinite)){
+        // keyboard-shaped (2:1) board occupies plane y 250..750
+        Hm=mul3(m,[1,0,0,0,2,-.5,0,0,1]);Hi=inv3(Hm);by0=250;by1=750;auto=false;$('#auto').textContent='Auto flatten';$('#flat').textContent='Unflatten';
+        kb.cx=500;kb.cy=500;kb.w=1000;kb.r=.5;kb.a=0;
+      }
+      if(t-gd>500&&d<h0.sc*.35){gs='idle';gcool=t+800;stat('Locked.')}
     }
-  }else{mdrag=null;fpAvg=0}
+  }
+  if(mode==='write'){ink(hands,pp);return}
   // Flat hand held still for 1s, away from the keyboard: drop a keyboard under the hand, rotated and sized to it.
   const fh=hands.find(h=>!h.pinch&&ext(h,8,6)&&ext(h,12,10)&&ext(h,16,14)&&ext(h,20,18));
-  if(fh&&hands.length===1&&!inKb(fh[9].x,fh[9].y)){
+  if(fh&&hands.length===1&&gs==='idle'&&!inKb(fh[9].x,fh[9].y)){
     const P=tp(fh[9].x,fh[9].y),fp=pitch(fh);
     if(!palm||Math.hypot(P.x-palm.x,P.y-palm.y)>fp)palm={x:P.x,y:P.y,t,done:false};
     else if(!palm.done&&t-palm.t>1000){
       const A=tp(fh[17].x,fh[17].y),B=tp(fh[5].x,fh[5].y);
       let a=Math.atan2(B.y-A.y,B.x-A.x);
       if(Math.abs(a)>Math.PI/2)a+=a>0?-Math.PI:Math.PI;
-      kb.a=a;kb.w=Math.min(PW()*.98,Math.max(PW()*.2,fp*10));kb.cx=P.x;kb.cy=P.y;palm.done=true;lock=t+600;
+      kb.a=a;kb.r=.5;kb.w=Math.min(PW()*.98,Math.max(PW()*.2,fp*10));kb.cx=P.x;kb.cy=P.y;palm.done=true;lock=t+600;
     }
   }else palm=null;
   // Two pinching hands set size, position and twist. One pinching hand drags.
@@ -184,6 +215,7 @@ function track(){
     }
   });
   drawKb(hover,t);
+  marker();
   hands.forEach(h=>[4,8,12,16,20].forEach(f=>{
     ctx.fillStyle=h.pinch?'#ff6369':'#ffffff';
     ctx.beginPath();ctx.arc(h[f].x,h[f].y,f===8?9:6,0,7);ctx.fill();
@@ -205,16 +237,40 @@ function ink(hands,pinches){
     pv=c;cur=null;
   }else pv=null;
   const h=hands[0];
-  const down=h&&!h.pinch&&ext(h,8,6)&&!ext(h,12,10)&&!ext(h,16,14)&&!ext(h,20,18);
+  const point=h&&!h.pinch&&ext(h,8,6)&&!ext(h,12,10)&&!ext(h,16,14)&&!ext(h,20,18);
+  const pencil=pinches.length===1; // one hand pinching thumb + index, like holding a pencil
+  const down=point||pencil;
   if(down){
-    const p=tp(h[8].x,h[8].y);
+    const p=pencil?pinches[0]:tp(h[8].x,h[8].y);
     if(!cur){cur=[p];strokes.push(cur)}
     else{const q=cur[cur.length-1];cur.push({x:(q.x+p.x)/2,y:(q.y+p.y)/2})}
   }else cur=null;
   ctx.lineCap=ctx.lineJoin='round';ctx.strokeStyle='#ff6369';ctx.lineWidth=Math.max(6,W/150);
   strokes.forEach(s=>{ctx.beginPath();s.forEach((p,i)=>{const q=ts(p.x,p.y);i?ctx.lineTo(q.x,q.y):ctx.moveTo(q.x,q.y)});ctx.stroke()});
-  if(h){ctx.fillStyle=down?'#ff6369':'#fff';ctx.beginPath();ctx.arc(h[8].x,h[8].y,10,0,7);ctx.fill()}
+  // Smear: an open hand wiped across the drawing erases what is under the palm.
+  const oh=hands.find(k=>!k.pinch&&ext(k,8,6)&&ext(k,12,10)&&ext(k,16,14)&&ext(k,20,18));
+  if(oh){
+    const c={x:oh[9].x,y:oh[9].y},R=oh.sc*.9;
+    if(ep&&Math.hypot(c.x-ep.x,c.y-ep.y)>oh.sc*.12){
+      for(let i=strokes.length;i--;){
+        const outS=[];let seg=[];
+        for(const p of strokes[i]){
+          const q=ts(p.x,p.y);
+          if(Math.hypot(q.x-c.x,q.y-c.y)>R)seg.push(p);else{if(seg.length>1)outS.push(seg);seg=[]}
+        }
+        if(seg.length>1)outS.push(seg);
+        strokes.splice(i,1,...outS);
+      }
+      cur=null;
+    }
+    ep=c;
+    ctx.strokeStyle='rgba(255,255,255,.7)';ctx.lineWidth=3;ctx.beginPath();ctx.arc(c.x,c.y,R,0,7);ctx.stroke();
+  }else ep=null;
+  if(h&&!oh){ctx.fillStyle=down?'#ff6369':'#fff';ctx.beginPath();ctx.arc(pencil?ts(pinches[0].x,pinches[0].y).x:h[8].x,pencil?ts(pinches[0].x,pinches[0].y).y:h[8].y,10,0,7);ctx.fill()}
+  marker();
 }
+
+function marker(){if(gs==='pinned'){ctx.fillStyle='#ff6369';ctx.beginPath();ctx.arc(gS.x,gS.y,12,0,7);ctx.fill()}}
 
 function drawKb(hover,t){
   ctx.textAlign='center';ctx.textBaseline='middle';ctx.lineWidth=2;
@@ -232,10 +288,11 @@ function drawKb(hover,t){
 
 function frame(){
   if(vid.readyState>=2){
-    if(vid.videoWidth!==W){W=cv.width=vid.videoWidth;H=cv.height=vid.videoHeight;Hm=Hi=cal=null;$('#flat').textContent='Flatten';resetKb()}
+    if(vid.videoWidth!==W){W=cv.width=vid.videoWidth;H=cv.height=vid.videoHeight;Hm=Hi=cal=null;auto=false;$('#auto').textContent='Auto flatten';$('#flat').textContent='Flatten';resetKb()}
     ctx.drawImage(vid,0,0,W,H);
+    if(auto&&tilt){Hm=tiltMatrix();Hi=inv3(Hm);by0=0;by1=1000}
     if(cal||Hm){
-      const q=cal||[ts(0,0),ts(1000,0),ts(1000,1000),ts(0,1000)];
+      const q=cal||[ts(0,by0),ts(1000,by0),ts(1000,by1),ts(0,by1)];
       ctx.strokeStyle=ctx.fillStyle='#7dd3fc';ctx.lineWidth=2;
       ctx.beginPath();q.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));if(q.length===4)ctx.closePath();ctx.stroke();
       q.forEach(p=>{ctx.beginPath();ctx.arc(p.x,p.y,8,0,7);ctx.fill()});
@@ -260,15 +317,41 @@ function setMode(m){
   $('#tType').classList.toggle('on',m==='type');
   $('#tWrite').classList.toggle('on',m==='write');
   stat(m==='type'
-    ?'Pinch with both hands: pull apart to size, twist to rotate. Release to lock. Tap fingers down to type. Pinch with one hand to move it. Or hold one flat hand still for 1 second away from the keyboard to drop one there, or pinch middle finger + thumb and slide to draw one. It starts at hand size and stretches as far as you slide.'
-    :'Point one finger (other fingers curled) and write big on the floor. Open your hand to lift the pen. Pinch with both hands to move, size and twist the drawing. Tap Convert when done.');
+    ?'Pinch with both hands: pull apart to size, twist to rotate. Release to lock. Tap fingers down to type. Pinch with one hand to move it. Or hold one flat hand still for 1 second away from the keyboard to drop one there. Or pinch middle finger + thumb to pin a corner, pull apart, drag out (this also flattens to the surface), pinch again to lock. It starts at hand size and stretches as far as you slide.'
+    :'Write by pointing one finger, or pinch thumb + index like holding a pencil. Wipe with an open hand to erase. Pinch with both hands to move, size and twist the drawing. Pinch middle finger + thumb, pull apart and drag out to set the board. Tap Convert when done.');
 }
+
+let face='environment';
+async function openCam(){
+  if(vid.srcObject)vid.srcObject.getTracks().forEach(t=>t.stop());
+  vid.srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:face},width:{ideal:1280},height:{ideal:720}},audio:false});
+  await vid.play();
+  Hm=Hi=cal=null;auto=false;$('#auto').textContent='Auto flatten';$('#flat').textContent='Flatten';if(W)resetKb();
+}
+$('#flip').onclick=async()=>{
+  if(!vid.srcObject)return;
+  face=face==='environment'?'user':'environment';
+  try{await openCam();stat(face==='user'?'Front camera.':'Back camera.')}
+  catch(e){face=face==='user'?'environment':'user';stat('Could not switch camera: '+(e.name||e))}
+};
+
+// Setup guide: checks light and whether hands are in view, about once a second.
+const probe=document.createElement('canvas');probe.width=16;probe.height=9;
+setInterval(()=>{
+  if(!W)return;
+  const g=probe.getContext('2d');g.drawImage(vid,0,0,16,9);
+  const d=g.getImageData(0,0,16,9).data;let m=0;
+  for(let i=0;i<d.length;i+=4)m+=.299*d[i]+.587*d[i+1]+.114*d[i+2];
+  m/=144;
+  $('#tip').textContent=m<70?'Too dark. Add light from above or in front.'
+    :m>220?'Too bright. Move out of direct light.'
+    :lm&&performance.now()-seen>3000?'No hands in view. Keep your hands fully in frame, with fingers a little spread.':'';
+},1000);
 
 $('#go').onclick=async()=>{
   $('#go').hidden=true;
   try{
-    const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}},audio:false});
-    vid.srcObject=s;await vid.play();
+    await openCam();
     requestAnimationFrame(frame);
     await loadHands();
     $('#cap').disabled=false;
@@ -281,7 +364,21 @@ $('#go').onclick=async()=>{
 $('#tType').onclick=()=>setMode('type');
 $('#tWrite').onclick=()=>setMode('write');
 $('#reset').onclick=()=>kb&&resetKb();
+$('#auto').onclick=async()=>{
+  if(auto){auto=false;Hm=Hi=null;$('#auto').textContent='Auto flatten';by0=0;by1=1000;strokes.length=0;cur=null;resetKb();setMode(mode);return}
+  if(!W)return;
+  if(face!=='environment'){stat('Auto flatten needs the back camera.');return}
+  try{
+    if(window.DeviceOrientationEvent&&DeviceOrientationEvent.requestPermission&&await DeviceOrientationEvent.requestPermission()!=='granted'){stat('Motion access was denied. Use Flatten instead.');return}
+  }catch(e){stat('Could not ask for motion access: '+(e.name||e));return}
+  if(!window.__tiltOn){window.__tiltOn=1;addEventListener('deviceorientation',e=>{if(e.beta!=null&&e.gamma!=null)tilt={b:e.beta*Math.PI/180,g:e.gamma*Math.PI/180}})}
+  await new Promise(r=>setTimeout(r,700));
+  if(!tilt){stat('No tilt data from this device. Use Flatten instead.');return}
+  cal=null;auto=true;by0=0;by1=1000;$('#auto').textContent='Auto flatten: on';$('#flat').textContent='Flatten';
+  strokes.length=0;cur=null;Hm=tiltMatrix();Hi=inv3(Hm);resetKb();setMode(mode);
+};
 $('#flat').onclick=()=>{
+  if(auto){auto=false;$('#auto').textContent='Auto flatten'}
   if(Hm||cal){Hm=Hi=cal=null;$('#flat').textContent='Flatten';strokes.length=0;cur=null;resetKb();setMode(mode);return}
   if(!W)return;
   cal=[];$('#flat').textContent='Cancel';
@@ -294,7 +391,7 @@ cv.addEventListener('pointerdown',e=>{
   if(cal.length<4)return;
   const m=quadMatrix(cal);
   if(!m.every(isFinite)){cal=[];stat('Those corners do not form a square shape. Tap 4 again.');return}
-  Hm=m;Hi=inv3(m);cal=null;$('#flat').textContent='Unflatten';strokes.length=0;cur=null;resetKb();setMode(mode);
+  Hm=m;Hi=inv3(m);by0=0;by1=1000;cal=null;$('#flat').textContent='Unflatten';strokes.length=0;cur=null;resetKb();setMode(mode);
 });
 $('#copy').onclick=()=>navigator.clipboard.writeText(out.value).catch(()=>{out.select();document.execCommand('copy')});
 $('#clear').onclick=()=>{out.value=''};
