@@ -364,8 +364,9 @@ async function loadHands(){
   const {HandLandmarker,FilesetResolver}=await import(base+'/vision_bundle.mjs');
   const fs=await FilesetResolver.forVisionTasks(base+'/wasm');
   const opts=d=>({baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',delegate:d},runningMode:'VIDEO',numHands:4});
-  try{lm=await HandLandmarker.createFromOptions(fs,opts('GPU'))}
-  catch(e){lm=await HandLandmarker.createFromOptions(fs,opts('CPU'))}
+  // CPU first: the GPU path can crash the tab on some iPhones. Add #gpu to the address to try GPU.
+  try{lm=await HandLandmarker.createFromOptions(fs,opts(location.hash==='#gpu'?'GPU':'CPU'))}
+  catch(e){lm=await HandLandmarker.createFromOptions(fs,opts('GPU'))}
 }
 
 function setMode(m){
@@ -415,7 +416,7 @@ $('#go').onclick=async()=>{
     setMode(mode);
   }catch(e){
     $('#go').hidden=false;
-    stat('Camera failed: '+(e.name||e)+'. Open this page in Safari over https and allow the camera.');
+    console.error(e);stat('Camera failed: '+(e.name||e)+' '+(e.message||'')+'. Open this page in Safari over https and allow the camera.');
   }
 };
 $('#side').onclick=()=>{pl=pl==='Right'?'Left':'Right';$('#side').textContent='Placement hand: '+pl};
