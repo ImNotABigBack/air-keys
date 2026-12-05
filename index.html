@@ -190,19 +190,21 @@ function track(){
     const d=Math.hypot(h0[4].x-h0[12].x,h0[4].y-h0[12].y);
     if(gs==='pinned'){if(d>h0.sc*.6){gs='drag';gd=t;gst=0;kbOn=true;if(mode==='write'){strokes.length=0;cur=null}}}
     else{
+      // A flat hand freezes the corners, so flattening the hand cannot resize what you just pulled out.
+      const flat5=ext(h0,8,6)&&ext(h0,12,10)&&ext(h0,16,14)&&ext(h0,20,18);
       const A=h0[12],B=h0[4];
       let q=[gS,{x:A.x,y:A.y},{x:B.x,y:B.y},{x:gS.x+B.x-A.x,y:gS.y+B.y-A.y}];
       const cr=(q[1].x-q[0].x)*(q[2].y-q[1].y)-(q[1].y-q[0].y)*(q[2].x-q[1].x);
       if(cr<0)q=[q[1],q[0],q[3],q[2]]; // dragged leftward: swap sides
       const m=quadMatrix(q);
-      if(Math.abs(cr)>W*W*.002&&m.every(isFinite)){
+      if(!flat5&&Math.abs(cr)>W*W*.002&&m.every(isFinite)){
         // keyboard-shaped (2:1) board occupies plane y 250..750
         Hm=mul3(m,[1,0,0,0,2,-.5,0,0,1]);Hi=inv3(Hm);by0=250;by1=750;auto=false;$('#auto').textContent='Auto flatten';$('#flat').textContent='Unflatten';
         kb.cx=500;kb.cy=500;kb.w=1000;kb.r=.5;kb.a=0;
       }
-      // Lay the whole hand flat (all five fingers straight) for a moment to lock.
-      const flat5=ext(h0,4,3)&&ext(h0,8,6)&&ext(h0,12,10)&&ext(h0,16,14)&&ext(h0,20,18);
-      if(flat5){if(!gst)gst=t;else if(t-gst>400&&t-gd>600){gs='idle';gcool=t+800;gst=0;if(mode==='type')locked=true;stat('Keyboard set. Swipe an open hand left across it to clear.')}}else gst=0;
+      // Lay the hand flat (four fingers straight) for a moment to set it. Backups: 6 seconds after the drag starts, or tap the screen.
+      if(flat5){if(!gst)gst=t;else if(t-gst>300&&t-gd>600)setKb(t)}else gst=0;
+      if(t-gd>6000)setKb(t);
     }
   }
   if(mode==='write'){ink(hands,pp);return}
@@ -302,6 +304,7 @@ function ink(hands,pinches){
   marker();
 }
 
+function setKb(t){gs='idle';gcool=t+800;gst=0;if(mode==='type')locked=true;stat('Keyboard set. Swipe an open hand left across it to clear.')}
 function marker(){if(gs==='pinned'){ctx.fillStyle='#ff6369';ctx.beginPath();ctx.arc(gS.x,gS.y,12,0,7);ctx.fill()}}
 
 function drawKb(hover,t){
@@ -352,7 +355,7 @@ function setMode(m){
   $('#tType').classList.toggle('on',m==='type');
   $('#tWrite').classList.toggle('on',m==='write');
   stat(m==='type'
-    ?'Pinch with both hands: pull apart to size, twist to rotate. Release to lock. Tap fingers down to type. Pinch with one hand to move it before it is set. Or hold one flat hand still for 1 second away from the keyboard to drop one there. Or pinch middle finger + thumb to pin a corner, pull apart, drag out (this also flattens to the surface), then lay your whole hand flat to set it. Once set it stays put; swipe an open hand left across it to clear it. It starts at hand size and stretches as far as you slide.'
+    ?'Pinch with both hands: pull apart to size, twist to rotate. Release to lock. Tap fingers down to type. Pinch with one hand to move it before it is set. Or hold one flat hand still for 1 second away from the keyboard to drop one there. Or pinch middle finger + thumb to pin a corner, pull apart, drag out (this also flattens to the surface), then lay your hand flat to set it (or wait 6 seconds, or tap the screen). Once set it stays put; swipe an open hand left across it to clear it. It starts at hand size and stretches as far as you slide.'
     :'Write by pointing one finger, or pinch thumb + index like holding a pencil. Wipe with an open hand to erase. Pinch with both hands to move, size and twist the drawing. Pinch middle finger + thumb, pull apart and drag out to set the board. Tap Convert when done.');
 }
 
@@ -422,6 +425,7 @@ $('#flat').onclick=()=>{
   stat('Tap 4 corners of a square on your surface, in order: far-left, far-right, near-right, near-left.');
 };
 cv.addEventListener('pointerdown',e=>{
+  if(gs==='drag')return setKb(performance.now());
   if(!cal)return;
   const r=cv.getBoundingClientRect(),k=Math.min(r.width/W,r.height/H);
   cal.push({x:(e.clientX-r.left-(r.width-W*k)/2)/k,y:(e.clientY-r.top-(r.height-H*k)/2)/k});
