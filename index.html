@@ -53,7 +53,7 @@ textarea{width:100%;height:5.5em;resize:none;border-radius:12px;border:0;padding
   <div id="peek" aria-live="off"></div>
 </div>
 <div id="tip" aria-live="polite"></div>
-<div id="stat">Build 2. Tap Start camera. Phone should look down at your hands from about 45 to 60 degrees.</div>
+<div id="stat">Build 3. Tap Start camera. Phone should look down at your hands from about 45 to 60 degrees.</div>
 <div id="bar">
   <label class="t-only">Tap sensitivity (right = easier) <input id="sens" type="range" min="15" max="70" value="50"></label>
   <button id="cap" class="w-only" type="button" disabled>Convert ink to text</button>
@@ -86,7 +86,7 @@ let W=0,H=0,kb=null,lm=null,mode='type',drag=null,lock=0,busy=false;
 const S={},flash={};
 
 // Flatten: a homography maps a flat 1000x1000 plane onto the screen, so keys and ink lie on the surface in perspective.
-let showDbg=true,dbgTxt='',dq=null,dok=false,Hm=null,Hi=null,cal=null,palm=null,auto=false,tilt=null,lastTxt='',peekUntil=0,pl='Right',locked=false,kbOn=true,spts=[],gs='idle',gt=0,gd=0,gst=0,gS=null,gB=null,gcool=0,seen=0,by0=0,by1=1000,ep=null;
+let gk='pinch',gunT=0,showDbg=true,dbgTxt='',dq=null,dok=false,Hm=null,Hi=null,cal=null,palm=null,auto=false,tilt=null,lastTxt='',peekUntil=0,pl='Right',locked=false,kbOn=true,spts=[],gs='idle',gt=0,gd=0,gst=0,gS=null,gB=null,gcool=0,seen=0,by0=0,by1=1000,ep=null;
 const PW=()=>Hm?1000:W,PH=()=>Hm?1000:H;
 const mapP=(M,x,y)=>{const d=M[6]*x+M[7]*y+M[8];return{x:(M[0]*x+M[1]*y+M[2])/d,y:(M[3]*x+M[4]*y+M[5])/d}};
 const ts=(x,y)=>Hm?mapP(Hm,x/1000,y/1000):{x,y};
@@ -195,19 +195,25 @@ function track(){
       stat('Keyboard cleared. Drag out a new one.');
     }
   }else{while(spts.length&&t-spts[0].t>300)spts.shift()}
+  const gunH=hands.find(h=>isPlace(h)&&!h.pinch&&ext(h,8,6)&&!ext(h,12,10)&&!ext(h,16,14)&&!ext(h,20,18)&&Math.hypot(h[4].x-h[17].x,h[4].y-h[17].y)>h.sc*.7);
   const h0=hands.find(isPlace);
   if(showDbg){const d=hands.map(h=>h.side[0]+(isPlace(h)?'*':'')+' mp'+(Math.hypot(h[4].x-h[12].x,h[4].y-h[12].y)/h.sc).toFixed(2)).join(' | ');dbgTxt=`hands ${hands.length}/${found.length} ${d} gs:${gs} lock:${locked?1:0} kb:${kbOn?1:0}`}
   if(gs==='idle'){
-    if(mps.length&&t>gcool){const h=mps[0];locked=false;gs='pinned';gt=t;gS={x:(h[4].x+h[12].x)/2,y:(h[4].y+h[12].y)/2};stat('Corner pinned. Pull your fingers apart, then drag out.')}
+    if(gunH&&t>gcool){ // finger gun: hold still for a moment; index tip = top corner, pinky tip = bottom corner
+      if(!gunT)gunT=t;
+      if(t-gunT>350){locked=false;gk='gun';gs='pinned';gt=t;gS={x:gunH[8].x,y:gunH[8].y,t:t};gB={x:gunH[20].x,y:gunH[20].y};gunT=0;stat('Corner pinned. Keep the gun pose and drag your hand across to pull the keyboard out. Open your hand flat to set it.')}
+    }else{gunT=0;
+      if(mps.length&&t>gcool){const h=mps[0];locked=false;gk='pinch';gs='pinned';gt=t;gS={x:(h[4].x+h[12].x)/2,y:(h[4].y+h[12].y)/2,t:t};stat('Corner pinned. Pull your fingers apart, then drag out.')}}
   }else if(!h0){if(t-gt>1500)gs='idle'}
   else{
     gt=t;lock=t+400;
+    if(gs==='pinned'&&t-gS.t>5000){gs='idle';gcool=t+400;stat('Timed out. Try again.')}
     const d=Math.hypot(h0[4].x-h0[12].x,h0[4].y-h0[12].y);
-    if(gs==='pinned'){if(d>h0.sc*.6){gs='drag';gd=t;gst=0;kbOn=false;gB={x:h0[4].x,y:h0[4].y};if(mode==='write'){strokes.length=0;cur=null}}}
+    if(gs==='pinned'){const mv=gk==='gun'?Math.hypot(h0[8].x-gS.x,h0[8].y-gS.y)>h0.sc*.9:d>h0.sc*.6;if(mv){gs='drag';gd=t;gst=0;kbOn=false;if(gk==='pinch')gB={x:h0[4].x,y:h0[4].y};if(mode==='write'){strokes.length=0;cur=null}}}
     else{
       // A flat hand freezes the corners, so flattening the hand cannot resize what you just pulled out.
       const flat5=ext(h0,8,6)&&ext(h0,12,10)&&ext(h0,16,14)&&ext(h0,20,18);
-      const A=h0[12],B=h0[4];
+      const A=gk==='gun'?h0[8]:h0[12],B=gk==='gun'?h0[20]:h0[4];
       let q=[gS,{x:A.x,y:A.y},{x:B.x,y:B.y},gB]; // left side stays pinned, right side follows your fingers, so the quad can taper like the floor does
       const cr=(q[1].x-q[0].x)*(q[2].y-q[1].y)-(q[1].y-q[0].y)*(q[2].x-q[1].x);
       if(cr<0)q=[q[1],q[0],q[3],q[2]]; // dragged leftward: swap sides
