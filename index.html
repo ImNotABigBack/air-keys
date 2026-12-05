@@ -53,12 +53,13 @@ textarea{width:100%;height:5.5em;resize:none;border-radius:12px;border:0;padding
   <div id="peek" aria-live="off"></div>
 </div>
 <div id="tip" aria-live="polite"></div>
-<div id="stat">Build 5. Tap Start camera. Phone should look down at your hands from about 45 to 60 degrees.</div>
+<div id="stat">Build 6. Tap Start camera. Phone should look down at your hands from about 45 to 60 degrees.</div>
 <div id="bar">
   <label class="t-only">Tap sensitivity (right = easier) <input id="sens" type="range" min="15" max="70" value="50"></label>
   <button id="cap" class="w-only" type="button" disabled>Convert ink to text</button>
   <button id="wipe" class="w-only" type="button">Clear ink</button>
   <details id="more"><summary>More options</summary>
+    <label>Aim offset (moves where taps land; slide right = lower on screen) <input id="aim" type="range" min="-60" max="60" value="0"></label>
     <button id="rotL" type="button">Rotate left</button>
     <button id="rotR" type="button">Rotate right</button>
     <button id="rot180" type="button">Flip upside down</button>
@@ -223,7 +224,7 @@ function track(){
       let q=[gS,{x:A.x,y:A.y},{x:B.x,y:B.y},gB]; // left side stays pinned, right side follows your fingers, so the quad can taper like the floor does
       const cr=(q[1].x-q[0].x)*(q[2].y-q[1].y)-(q[1].y-q[0].y)*(q[2].x-q[1].x);
       if(cr<0)q=[q[1],q[0],q[3],q[2]]; // dragged leftward: swap sides
-      if((q[0].y+q[1].y)>(q[2].y+q[3].y))q=[q[2],q[3],q[0],q[1]]; // keys always read upright: top edge is the one higher on screen
+      {const L=(u,v)=>Math.hypot(u.x-v.x,u.y-v.y);if(L(q[0],q[3])>L(q[0],q[1]))q=[q[3],q[0],q[1],q[2]]} // long edge is the keyboard width
       const m=quadMatrix(q);
       const dd=(u,v)=>Math.hypot(u.x-v.x,u.y-v.y),top=dd(q[0],q[1]),bot=dd(q[3],q[2]),lf=dd(q[0],q[3]),rt=dd(q[1],q[2]),sc=h0.sc;
       // Reject near-degenerate quads (corners still bunched together right after the pinch): they make the board explode toward the camera.
@@ -232,7 +233,10 @@ function track(){
       if(!flat5&&sane&&m.every(isFinite)){
         // keyboard-shaped (2:1) board occupies plane y 250..750
         Hm=mul3(m,[1,0,0,0,2,-.5,0,0,1]);Hi=inv3(Hm);by0=250;by1=750;auto=false;$('#auto').textContent='Auto flatten';$('#flat').textContent='Unflatten';
-        kb.cx=500;kb.cy=500;kb.w=1000;kb.r=.5;kb.a=0;kbOn=true;
+        kb.cx=500;kb.cy=500;kb.r=.5;kbOn=true;
+        // Turn the keyboard inside the plane so its top row points up the screen and its keys read left to right, however you dragged.
+        const c0=tp(W/2,H/2),c1=tp(W/2+100,H/2);kb.a=Math.atan2(c1.y-c0.y,c1.x-c0.x);
+        const ca=Math.abs(Math.cos(kb.a)),sa=Math.abs(Math.sin(kb.a));kb.w=Math.min(1000/(ca+.5*sa),500/(sa+.5*ca));
       }
       // Lay the hand flat (four fingers straight) for a moment to set it. Backups: 6 seconds after the drag starts, or tap the screen.
       if(flat5){if(!gst)gst=t;else if(t-gst>300&&t-gd>600)setKb(t)}else gst=0;
@@ -258,13 +262,14 @@ function track(){
   const hover=new Set();
   hands.forEach((h,i)=>{
     if(h.pinch)return;
-    const hk=hit(h[8].x,h[8].y);if(hk)hover.add(hk.c);
+    const aim=+$('#aim').value/100*h.sc;
+    const hk=hit(h[8].x,h[8].y+aim);if(hk)hover.add(hk.c);
     for(const f of[8,12,16,20]){
       const p=h[f],s=S[i*100+f]||(S[i*100+f]={y:p.y,d:0,cd:0,x:p.x,py:p.y});
       const dy=(p.y-s.y)/h.sc;s.y=p.y;
       if(dy>thr){s.d+=dy;s.x=p.x;s.py=p.y}
       else{
-        if(s.d>thr*5&&t>s.cd&&t>lock){const k=hit(s.x,s.py);if(k){press(k,t);s.cd=t+180}}
+        if(s.d>thr*5&&t>s.cd&&t>lock){const k=hit(s.x,s.py+aim);if(k){press(k,t);s.cd=t+180}}
         s.d=0;
       }
     }
