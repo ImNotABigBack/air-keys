@@ -349,9 +349,12 @@ function track(){
   hands.forEach((h,i)=>{
     if(h.pinch)return;
     const aim=+$('#aim').value/100*h.sc;
-    const hk=hit(h[8].x,h[8].y+aim);if(hk)hover.add(hk.c);
+    // distance gate: a fingertip counts only if it is clear of the other tips (edge-on hands mix up index and ring)
+    const sep=f=>[8,12,16,20].every(g=>g===f||Math.hypot(h[f].x-h[g].x,h[f].y-h[g].y)>h.sc*.18);
+    const hk=sep(8)?hit(h[8].x,h[8].y+aim):null;if(hk)hover.add(hk.c);
     for(const f of[8,12,16,20]){
       const p=h[f],s=S[i*100+f]||(S[i*100+f]={y:p.y,d:0,cd:0,x:p.x,py:p.y});
+      if(!sep(f)){s.y=p.y;s.d=0;continue}
       const dy=(p.y-s.y)/h.sc;s.y=p.y;
       if(dy>thr){s.d+=dy;s.x=p.x;s.py=p.y}
       else{
