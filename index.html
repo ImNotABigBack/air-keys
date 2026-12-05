@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Air Keys</title>
+<style>
+/* Layout: full-screen camera canvas, mode tabs on top, text box + controls at bottom */
+:root{--bg:#0d0f12;--fg:#eef1f5;--muted:#9aa3b0;--panel:#1a1e25;--accent:#ff6369;--accent-fg:#14171c;--key:#7dd3fc;
+--font:system-ui,-apple-system,"Segoe UI",sans-serif;color-scheme:dark}
+@media (prefers-color-scheme:light){:root:not([data-theme="dark"]){--bg:#f3f4f6;--fg:#14171c;--muted:#5b6370;--panel:#e4e7ec;--accent:#d92d34;--accent-fg:#fff;color-scheme:light}}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--fg);font:16px var(--font);display:flex;flex-direction:column;gap:8px;
+padding:max(8px,env(safe-area-inset-top,0px)) max(12px,env(safe-area-inset-right,0px)) max(8px,env(safe-area-inset-bottom,0px)) max(12px,env(safe-area-inset-left,0px))}
+.tabs{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+button{font:600 1rem var(--font);border:0;border-radius:12px;padding:12px;min-height:46px;background:var(--panel);color:var(--fg);cursor:pointer}
+button.on,#go,#cap{background:var(--accent);color:var(--accent-fg)}
+button:focus-visible,textarea:focus-visible{outline:3px solid var(--key);outline-offset:2px}
+#stage{position:relative;flex:1;min-height:0;background:#000;border-radius:14px;overflow:hidden;display:grid;place-items:center}
+canvas{width:100%;height:100%;object-fit:contain;display:block}
+#go{position:absolute;inset:auto 16px 16px;}
+#stat{font-size:.875rem;color:var(--muted);min-height:2.4em;line-height:1.2}
+#bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#bar label{display:flex;gap:8px;align-items:center;flex:1;min-width:0;color:var(--muted);font-size:.875rem}
+#bar input[type=range]{flex:1;min-width:60px}
+textarea{width:100%;height:5.5em;resize:none;border-radius:12px;border:0;padding:10px 12px;background:var(--panel);color:var(--fg);font:1rem var(--font)}
+.row{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+[data-m="write"] .t-only,[data-m="type"] .w-only{display:none!important}
+</style>
+</head>
+<body data-m="type">
+<div class="tabs">
+  <button id="tType" class="on" type="button">Type in air</button>
+  <button id="tWrite" type="button">Read handwriting</button>
+</div>
+<div id="stage">
+  <canvas id="cv" width="16" height="9"></canvas>
+  <button id="go" type="button">Start camera</button>
+</div>
+<div id="stat">Tap Start camera. Phone should look down at your hands from about 45 to 60 degrees.</div>
+<div id="bar">
+  <label class="t-only">Tap sensitivity <input id="sens" type="range" min="15" max="70" value="35"></label>
+  <button id="reset" class="t-only" type="button">Reset keyboard</button>
+  <button id="cap" class="w-only" type="button" disabled>Convert ink to text</button>
+  <button id="wipe" class="w-only" type="button">Clear ink</button>
+</div>
+<textarea id="out" aria-label="Typed text" placeholder="Text appears here"></textarea>
+<div class="row">
+  <button id="copy" type="button">Copy</button>
+  <button id="clear" type="button">Clear</button>
+  <button id="theme" type="button">Theme</button>
+</div>
+
+<script>
+const $=s=>document.querySelector(s);
+const cv=$('#cv'),ctx=cv.getContext('2d'),out=$('#out'),vid=document.createElement('video');
+vid.playsInline=true;vid.muted=true;
+const stat=t=>$('#stat').textContent=t;
+let W=0,H=0,kb=null,lm=null,mode='type',drag=null,lock=0,busy=false;
+const S={},flash={};
+
+// Keyboard layout in key units: 10 wide, 5 rows tall (so the box is always 2:1).
+const L=[];
+[["1234567890",0],["QWERTYUIOP",0],["ASDFGHJKL",.5],["ZXCVBNM",1]]
+  .forEach(([s,o],r)=>[...s].forEach((c,i)=>L.push({c,x:o+i,r,w:1})));
+L.push({c:'⌫',x:8,r:3,w:2},{c:' ',x:2,r:4,w:6,label:'space'},{c:'\n',x:8,r:4,w:2,label:'enter'});
+
+function keys(){
+  const u=kb.w/10,x0=kb.cx-kb.w/2,y0=kb.cy-kb.w/4;
+  return L.map(k=>({...k,px:x0+k.x*u,py:y0+k.r*u,pw:k.w*u,ph:u}));
+}
+function hit(x,y){return keys().find(k=>x>=k.px&&x<=k.px+k.pw&&y>=k.py&&y<=k.py+k.ph)}
+function press(k,t){
+  const c=k.c;
+  if(c==='⌫')out.value=out.value.slice(0,-1);
+  else out.value+=/[A-Z]/.test(c)?c.toLowerCase():c;
+  flash[c]=t+160;
+}
+function resetKb(){kb={cx:W/2,cy:H*.62,w:Math.min(W*.85,H*1.6)}}
+
+function track(){
+  const t=performance.now();
+  const r=lm.detectForVideo(vid,t);
+  const hands=r.landmarks.map(h=>h.map(p=>({x:p.x*W,y:p.y*H})));
+  if(mode==='write'){ink(hands);return}
+  const pinches=[];
+  hands.forEach(h=>{
+    h.sc=Math.hypot(h[0].x-h[9].x,h[0].y-h[9].y)||1;
+    h.pinch=Math.hypot(h[4].x-h[8].x,h[4].y-h[8].y)<h.sc*.35;
+    if(h.pinch)pinches.push({x:(h[4].x+h[8].x)/2,y:(h[4].y+h[8].y)/2});
+  });
+  // Two pinching hands set size and position. One pinching hand drags.
+  if(pinches.length>=2){
+    const[a,b]=pinches;
+    kb.w=Math.min(W*.98,Math.max(W*.2,Math.hypot(a.x-b.x,a.y-b.y)));
+    kb.cx=(a.x+b.x)/2;kb.cy=(a.y+b.y)/2;drag=null;
+  }else if(pinches.length===1){
+    const p=pinches[0];
+    drag=drag||{dx:kb.cx-p.x,dy:kb.cy-p.y};
+    kb.cx=p.x+drag.dx;kb.cy=p.y+drag.dy;
+  }else drag=null;
+  if(pinches.length)lock=t+400;
+  // Tap = a fast downward fingertip move that then stops. Key is where it stopped.
+  const thr=$('#sens').value/1000;
+  const hover=new Set();
+  hands.forEach((h,i)=>{
+    if(h.pinch)return;
+    const hk=hit(h[8].x,h[8].y);if(hk)hover.add(hk.c);
+    for(const f of[8,12,16,20]){
+      const p=h[f],s=S[i*100+f]||(S[i*100+f]={y:p.y,d:0,cd:0,x:p.x,py:p.y});
+      const dy=(p.y-s.y)/h.sc;s.y=p.y;
+      if(dy>thr){s.d+=dy;s.x=p.x;s.py=p.y}
+      else{
+        if(s.d>thr*5&&t>s.cd&&t>lock){const k=hit(s.x,s.py);if(k){press(k,t);s.cd=t+180}}
+        s.d=0;
+      }
+    }
+  });
+  drawKb(hover,t);
+  hands.forEach(h=>[4,8,12,16,20].forEach(f=>{
+    ctx.fillStyle=h.pinch?'#ff6369':'#ffffff';
+    ctx.beginPath();ctx.arc(h[f].x,h[f].y,f===8?9:6,0,7);ctx.fill();
+  }));
+}
+
+// Ink: a pointing hand (index up, other fingers curled) writes. Open hand lifts the pen.
+const strokes=[];let cur=null;
+const ext=(h,tip,pip)=>Math.hypot(h[0].x-h[tip].x,h[0].y-h[tip].y)>Math.hypot(h[0].x-h[pip].x,h[0].y-h[pip].y)*1.05;
+function ink(hands){
+  const h=hands[0];
+  const down=h&&ext(h,8,6)&&!ext(h,12,10)&&!ext(h,16,14)&&!ext(h,20,18);
+  if(down){
+    const p={x:h[8].x,y:h[8].y};
+    if(!cur){cur=[p];strokes.push(cur)}
+    else{const q=cur[cur.length-1];cur.push({x:(q.x+p.x)/2,y:(q.y+p.y)/2})}
+  }else cur=null;
+  ctx.lineCap=ctx.lineJoin='round';ctx.strokeStyle='#ff6369';ctx.lineWidth=Math.max(6,W/150);
+  strokes.forEach(s=>{ctx.beginPath();s.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.stroke()});
+  if(h){ctx.fillStyle=down?'#ff6369':'#fff';ctx.beginPath();ctx.arc(h[8].x,h[8].y,10,0,7);ctx.fill()}
+}
+
+function drawKb(hover,t){
+  const fs=kb.w/10*.42;
+  ctx.font=`600 ${fs}px system-ui`;ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.lineWidth=2;
+  keys().forEach(k=>{
+    const on=flash[k.c]>t,hv=hover.has(k.c);
+    ctx.fillStyle=on?'rgba(255,99,105,.85)':hv?'rgba(125,211,252,.55)':'rgba(15,20,28,.45)';
+    ctx.strokeStyle='rgba(125,211,252,.9)';
+    ctx.beginPath();ctx.roundRect(k.px+2,k.py+2,k.pw-4,k.ph-4,8);ctx.fill();ctx.stroke();
+    ctx.fillStyle='#fff';ctx.fillText(k.label||k.c,k.px+k.pw/2,k.py+k.ph/2);
+  });
+}
+
+function frame(){
+  if(vid.readyState>=2){
+    if(vid.videoWidth!==W){W=cv.width=vid.videoWidth;H=cv.height=vid.videoHeight;resetKb()}
+    ctx.drawImage(vid,0,0,W,H);
+    if(lm&&!busy){try{track()}catch(e){stat('Tracking error: '+e.message)}}
+  }
+  requestAnimationFrame(frame);
+}
+
+async function loadHands(){
+  stat('Loading hand tracker (about 10 MB, first time only)...');
+  const base='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+  const {HandLandmarker,FilesetResolver}=await import(base+'/vision_bundle.mjs');
+  const fs=await FilesetResolver.forVisionTasks(base+'/wasm');
+  const opts=d=>({baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',delegate:d},runningMode:'VIDEO',numHands:2});
+  try{lm=await HandLandmarker.createFromOptions(fs,opts('GPU'))}
+  catch(e){lm=await HandLandmarker.createFromOptions(fs,opts('CPU'))}
+}
+
+function setMode(m){
+  mode=m;document.body.dataset.m=m;
+  $('#tType').classList.toggle('on',m==='type');
+  $('#tWrite').classList.toggle('on',m==='write');
+  stat(m==='type'
+    ?'Pinch with both hands and pull apart to size the keyboard. Release to lock. Tap fingers down to type. Pinch with one hand to move it.'
+    :'Point one finger (other fingers curled) and write big on the floor. Open your hand to lift the pen. Tap Convert when done.');
+}
+
+$('#go').onclick=async()=>{
+  $('#go').hidden=true;
+  try{
+    const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}},audio:false});
+    vid.srcObject=s;await vid.play();
+    requestAnimationFrame(frame);
+    await loadHands();
+    $('#cap').disabled=false;
+    setMode(mode);
+  }catch(e){
+    $('#go').hidden=false;
+    stat('Camera failed: '+(e.name||e)+'. Open this page in Safari over https and allow the camera.');
+  }
+};
+$('#tType').onclick=()=>setMode('type');
+$('#tWrite').onclick=()=>setMode('write');
+$('#reset').onclick=()=>kb&&resetKb();
+$('#copy').onclick=()=>navigator.clipboard.writeText(out.value).catch(()=>{out.select();document.execCommand('copy')});
+$('#clear').onclick=()=>{out.value=''};
+$('#theme').onclick=()=>{
+  const r=document.documentElement,d=getComputedStyle(r).colorScheme==='dark';
+  r.dataset.theme=d?'light':'dark';
+  if(d){r.style.cssText='--bg:#f3f4f6;--fg:#14171c;--muted:#5b6370;--panel:#e4e7ec;--accent:#d92d34;--accent-fg:#fff;color-scheme:light'}
+  else{r.style.cssText='--bg:#0d0f12;--fg:#eef1f5;--muted:#9aa3b0;--panel:#1a1e25;--accent:#ff6369;--accent-fg:#14171c;color-scheme:dark'}
+};
+
+// Ink to text: draw the strokes black on white, then OCR that clean image.
+// shortcut: Tesseract is built for print and misreads loose handwriting; swap in a handwriting model if results are poor.
+const loadScript=src=>new Promise((ok,no)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=no;document.head.append(s)});
+$('#wipe').onclick=()=>{strokes.length=0;cur=null};
+$('#cap').onclick=async()=>{
+  if(!strokes.length){stat('No ink yet. Point one finger and write.');return}
+  stat('Reading...');
+  try{
+    if(!window.Tesseract)await loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js');
+    const c=document.createElement('canvas');c.width=W;c.height=H;
+    const g=c.getContext('2d');
+    g.fillStyle='#fff';g.fillRect(0,0,W,H);
+    g.strokeStyle='#000';g.lineWidth=Math.max(8,W/120);g.lineCap=g.lineJoin='round';
+    strokes.forEach(s=>{g.beginPath();s.forEach((p,i)=>i?g.lineTo(p.x,p.y):g.moveTo(p.x,p.y));g.stroke()});
+    const {data}=await Tesseract.recognize(c,'eng');
+    const txt=data.text.trim();
+    if(txt){out.value+=(out.value?'\n':'')+txt;strokes.length=0;cur=null;stat('Done. Ink cleared. Keep writing to add more.')}
+    else stat('Nothing readable. Write bigger and slower, then try again.');
+  }catch(e){stat('Reading failed: '+(e.message||e))}
+};
+</script>
+</body>
+</html>
