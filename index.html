@@ -88,7 +88,7 @@ const cv=$('#cv'),ctx=cv.getContext('2d'),out=$('#out'),vid=document.createEleme
 vid.playsInline=true;vid.muted=true;
 const stat=t=>$('#stat').textContent=t;
 let W=0,H=0,kb=null,lm=null,mode='type',drag=null,lock=0,busy=false;
-const S={},flash={};
+const S={},flash={},held={};
 
 // Flatten: a homography maps a flat 1000x1000 plane onto the screen, so keys and ink lie on the surface in perspective.
 let gk='pinch',gunT=0,showDbg=true,dbgTxt='',dq=null,dok=false,Hm=null,Hi=null,cal=null,palm=null,auto=false,tilt=null,lastTxt='',peekUntil=0,pl='Right',locked=false,kbOn=true,spts=[],gs='idle',gt=0,gd=0,gst=0,gS=null,gB=null,gcool=0,seen=0,tdh=[],kbSm=null,by0=0,by1=1000,ep=null;
@@ -194,8 +194,11 @@ function track(){
     const h=l.map(p=>({x:p.x*W,y:p.y*H}));
     h.side=r.handedness[i][0].categoryName;h.score=r.handedness[i][0].score;
     h.size=Math.hypot(h[0].x-h[9].x,h[0].y-h[9].y);return h;
-  }).filter(h=>h.score>=.7).sort((a,b)=>b.size-a.size).slice(0,2);
-  const hands=found.filter(h=>h.size>=found[0].size*.5);
+  }).filter(h=>h.score>=.5).sort((a,b)=>b.size-a.size).slice(0,2);
+  const hands=found.filter(h=>h.size>=found[0].size*.3);
+  // keep a hand that just dropped out for 250ms so flicker does not break gestures
+  hands.forEach(h=>held[h.side]={h,t});
+  for(const k in held)if(!hands.some(x=>x.side===k)&&t-held[k].t<250)hands.push(held[k].h);
   if(hands.length)seen=t;
   const pinches=[],mps=[];
   hands.forEach(h=>{
