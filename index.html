@@ -91,7 +91,7 @@ let W=0,H=0,kb=null,lm=null,mode='type',drag=null,lock=0,busy=false;
 const S={},flash={};
 
 // Flatten: a homography maps a flat 1000x1000 plane onto the screen, so keys and ink lie on the surface in perspective.
-let gk='pinch',gunT=0,showDbg=true,dbgTxt='',dq=null,dok=false,Hm=null,Hi=null,cal=null,palm=null,auto=false,tilt=null,lastTxt='',peekUntil=0,pl='Right',locked=false,kbOn=true,spts=[],gs='idle',gt=0,gd=0,gst=0,gS=null,gB=null,gcool=0,seen=0,by0=0,by1=1000,ep=null;
+let gk='pinch',gunT=0,showDbg=true,dbgTxt='',dq=null,dok=false,Hm=null,Hi=null,cal=null,palm=null,auto=false,tilt=null,lastTxt='',peekUntil=0,pl='Right',locked=false,kbOn=true,spts=[],gs='idle',gt=0,gd=0,gst=0,gS=null,gB=null,gcool=0,seen=0,tdh=[],kbSm=null,by0=0,by1=1000,ep=null;
 const PW=()=>Hm?1000:W,PH=()=>Hm?1000:H;
 const mapP=(M,x,y)=>{const d=M[6]*x+M[7]*y+M[8];return{x:(M[0]*x+M[1]*y+M[2])/d,y:(M[3]*x+M[4]*y+M[5])/d}};
 const ts=(x,y)=>Hm?mapP(Hm,x/1000,y/1000):{x,y};
@@ -230,7 +230,7 @@ function track(){
   if(gs==='idle'){
     if(gunH&&t>gcool){ // finger gun: hold still for a moment; index tip = top corner, pinky tip = bottom corner
       if(!gunT)gunT=t;
-      if(t-gunT>350){locked=false;gk='gun';gs='pinned';gt=t;gS={x:gunH[8].x,y:gunH[8].y,t:t};gB={x:gunH[20].x,y:gunH[20].y};gunT=0;stat('Corner pinned. Keep the gun pose and drag your hand across to pull the keyboard out. Drop your thumb to set it.')}
+      if(t-gunT>350){locked=false;gk='gun';gs='pinned';gt=t;tdh=[];kbSm=null;gS={x:gunH[8].x,y:gunH[8].y,t:t};gB={x:gunH[20].x,y:gunH[20].y};gunT=0;stat('Corner pinned. Keep the gun pose and drag your hand across to pull the keyboard out. Drop your thumb to set it.')}
     }else{gunT=0;
       if(mps.length&&t>gcool){const h=mps[0];locked=false;gk='pinch';gs='pinned';gt=t;gS={x:(h[4].x+h[12].x)/2,y:(h[4].y+h[12].y)/2,t:t};stat('Corner pinned. Pull your fingers apart, then drag out.')}}
   }else if(!h0){if(t-gt>1500)gs='idle'}
@@ -242,9 +242,10 @@ function track(){
     else{
       // A flat hand freezes the corners, so flattening the hand cannot resize what you just pulled out.
       // Finger gun: dropping the thumb ("firing") sets the keyboard at once and freezes the corners.
-      const thumbDown=gk==='gun'&&Math.hypot(h0[4].x-h0[17].x,h0[4].y-h0[17].y)<h0.sc*.55;
+      if(gk==='gun'){tdh.push({t,d:Math.hypot(h0[4].x-h0[17].x,h0[4].y-h0[17].y)/h0.sc});while(tdh.length&&t-tdh[0].t>350)tdh.shift()}
+      const thumbDown=gk==='gun'&&tdh.some(p=>p.d<.7);
       const flat5=thumbDown||(ext(h0,8,6)&&ext(h0,12,10)&&ext(h0,16,14)&&ext(h0,20,18));
-      if(thumbDown&&t-gd>250&&dok){setKb(t);return}
+      if(thumbDown&&t-gd>150&&dok){tdh=[];setKb(t);return}
       const A=gk==='gun'?h0[8]:h0[12],B=gk==='gun'?h0[20]:h0[4];
       let q=[gS,{x:A.x,y:A.y},{x:B.x,y:B.y},gB]; // left side stays pinned, right side follows your fingers, so the quad can taper like the floor does
       const cr=(q[1].x-q[0].x)*(q[2].y-q[1].y)-(q[1].y-q[0].y)*(q[2].x-q[1].x);
@@ -261,7 +262,7 @@ function track(){
         kb.cx=500;kb.cy=500;kb.r=.5;kbOn=true;
         // Turn the keyboard inside the plane so its top row points up the screen and its keys read left to right, however you dragged.
         const g0=tp(h0[5].x,h0[5].y),g1=tp(h0[8].x,h0[8].y),gu={x:g1.x-g0.x,y:g1.y-g0.y};
-        if(gk==='gun'&&Math.hypot(gu.x,gu.y)>1)kb.a=Math.atan2(gu.x,-gu.y); // number row is where your index finger points, like the shift arrow
+        if(gk==='gun'&&Math.hypot(gu.x,gu.y)>1){const a=Math.atan2(gu.x,-gu.y);kb.a=kbSm==null?a:kbSm+Math.atan2(Math.sin(a-kbSm),Math.cos(a-kbSm))*.3;kbSm=kb.a} // number row is where your index finger points, like the shift arrow
         else{const c0=tp(W/2,H/2),c1=tp(W/2+100,H/2);kb.a=Math.atan2(c1.y-c0.y,c1.x-c0.x)}
         const ca=Math.abs(Math.cos(kb.a)),sa=Math.abs(Math.sin(kb.a));kb.w=Math.min(1000/(ca+.5*sa),500/(sa+.5*ca));
       }
