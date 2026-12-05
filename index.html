@@ -74,7 +74,7 @@ let W=0,H=0,kb=null,lm=null,mode='type',drag=null,lock=0,busy=false;
 const S={},flash={};
 
 // Flatten: a homography maps a flat 1000x1000 plane onto the screen, so keys and ink lie on the surface in perspective.
-let Hm=null,Hi=null,cal=null,palm=null,auto=false,tilt=null,lastTxt='',peekUntil=0,pl='Right',locked=false,fpts=[],fcool=0,gs='idle',gt=0,gd=0,gst=0,gS=null,gcool=0,seen=0,by0=0,by1=1000,ep=null;
+let Hm=null,Hi=null,cal=null,palm=null,auto=false,tilt=null,lastTxt='',peekUntil=0,pl='Right',locked=false,kbOn=true,spts=[],gs='idle',gt=0,gd=0,gst=0,gS=null,gcool=0,seen=0,by0=0,by1=1000,ep=null;
 const PW=()=>Hm?1000:W,PH=()=>Hm?1000:H;
 const mapP=(M,x,y)=>{const d=M[6]*x+M[7]*y+M[8];return{x:(M[0]*x+M[1]*y+M[2])/d,y:(M[3]*x+M[4]*y+M[5])/d}};
 const ts=(x,y)=>Hm?mapP(Hm,x/1000,y/1000):{x,y};
@@ -119,6 +119,7 @@ function keys(){
   return L.map(k=>({...k,px:x0+k.x*ux,py:y0+k.r*uy,pw:k.w*ux,ph:uy}));
 }
 function hit(sx,sy){
+  if(!kbOn)return undefined;
   const q=tp(sx,sy),dx=q.x-kb.cx,dy=q.y-kb.cy,c=Math.cos(kb.a),s=Math.sin(kb.a);
   const lx=dx*c+dy*s,ly=-dx*s+dy*c;
   return keys().find(k=>lx>=k.px&&lx<=k.px+k.pw&&ly>=k.py&&ly<=k.py+k.ph);
@@ -127,21 +128,12 @@ function hit(sx,sy){
 // Placement hand: only it sets the keyboard (drag-out, flat-hand drop, one-hand move). Both hands still type.
 // MediaPipe labels assume a mirrored image; the back camera sees hands as you do, the front camera is flipped.
 const isPlace=h=>h.side===(face==='user'?(pl==='Right'?'Left':'Right'):pl);
-// Count direction reversals in a series, ignoring wiggles smaller than min.
-function shakes(v,min){
-  let n=0,dir=0,ex=v[0];
-  for(const x of v){
-    if(!dir){if(Math.abs(x-ex)>min){dir=x>ex?1:-1;ex=x}}
-    else if(dir>0){if(x>ex)ex=x;else if(ex-x>min){n++;dir=-1;ex=x}}
-    else{if(x<ex)ex=x;else if(x-ex>min){n++;dir=1;ex=x}}
-  }
-  return n;
-}
 function pitch(h){
   const K=[5,9,13,17].map(i=>tp(h[i].x,h[i].y)),d=i=>Math.hypot(K[i+1].x-K[i].x,K[i+1].y-K[i].y);
   return(d(0)+d(1)+d(2))/3;
 }
 function inKb(sx,sy){
+  if(!kbOn)return false;
   const q=tp(sx,sy),dx=q.x-kb.cx,dy=q.y-kb.cy,c=Math.cos(kb.a),n=Math.sin(kb.a);
   return Math.abs(dx*c+dy*n)<=kb.w/2&&Math.abs(-dx*n+dy*c)<=kb.w*kb.r/2;
 }
@@ -178,20 +170,17 @@ function track(){
   // Pull a surface out of nowhere. Pinch middle finger + thumb: that pins the top-left corner.
   // Pull the fingers apart, then drag out: middle finger = top-right, thumb = bottom-right.
   // The four corners are the real rectangle on the floor, so they also give the perspective (flatten). A fully flat hand locks.
-  // Clench a fist and shake it twice to lock or unlock the keyboard. Locked: no gesture can move it.
-  const fist=hands.find(h=>isPlace(h)&&!h.pinch&&!ext(h,8,6)&&!ext(h,12,10)&&!ext(h,16,14)&&!ext(h,20,18));
-  if(fist){
-    lock=t+500; // a shaking fist must not type
-    fpts.push({t,x:fist[9].x,y:fist[9].y});
-    while(fpts.length&&t-fpts[0].t>1200)fpts.shift();
-    if(t>fcool&&fpts.length>8){
-      const m=fist.sc*.35;
-      if(Math.max(shakes(fpts.map(p=>p.x),m),shakes(fpts.map(p=>p.y),m))>=3){
-        locked=!locked;fpts=[];fcool=t+1500;gs='idle';
-        stat(locked?'Keyboard locked. Shake a fist twice to unlock.':'Keyboard unlocked.');
-      }
+  // Once set, the keyboard stays put. Swipe an open hand to the left across it to clear it and drag out a new one.
+  const op=mode==='type'&&locked&&hands.find(h=>isPlace(h)&&!h.pinch&&ext(h,4,3)&&ext(h,8,6)&&ext(h,12,10)&&ext(h,16,14)&&ext(h,20,18));
+  if(op){
+    spts.push({t,x:op[9].x,y:op[9].y});
+    while(spts.length&&t-spts[0].t>600)spts.shift();
+    const a=spts[0],b=spts[spts.length-1],dx=b.x-a.x,dy=b.y-a.y;
+    if(spts.length>4&&dx<-op.size*2&&Math.abs(dy)<-dx*.6&&(inKb(a.x,a.y)||inKb(b.x,b.y))){
+      locked=false;kbOn=false;spts=[];gs='idle';gcool=t+800;lock=t+600;
+      stat('Keyboard cleared. Drag out a new one.');
     }
-  }else fpts=[];
+  }else spts=[];
   const h0=hands.find(isPlace);
   if(gs==='idle'){
     if(!locked&&mps.length&&t>gcool){const h=mps[0];gs='pinned';gt=t;gS={x:(h[4].x+h[12].x)/2,y:(h[4].y+h[12].y)/2};stat('Corner pinned. Pull your fingers apart, then drag out.')}
@@ -199,7 +188,7 @@ function track(){
   else{
     gt=t;lock=t+400;
     const d=Math.hypot(h0[4].x-h0[12].x,h0[4].y-h0[12].y);
-    if(gs==='pinned'){if(d>h0.sc*.6){gs='drag';gd=t;gst=0;if(mode==='write'){strokes.length=0;cur=null}}}
+    if(gs==='pinned'){if(d>h0.sc*.6){gs='drag';gd=t;gst=0;kbOn=true;if(mode==='write'){strokes.length=0;cur=null}}}
     else{
       const A=h0[12],B=h0[4];
       let q=[gS,{x:A.x,y:A.y},{x:B.x,y:B.y},{x:gS.x+B.x-A.x,y:gS.y+B.y-A.y}];
@@ -213,7 +202,7 @@ function track(){
       }
       // Lay the whole hand flat (all five fingers straight) for a moment to lock.
       const flat5=ext(h0,4,3)&&ext(h0,8,6)&&ext(h0,12,10)&&ext(h0,16,14)&&ext(h0,20,18);
-      if(flat5){if(!gst)gst=t;else if(t-gst>400&&t-gd>600){gs='idle';gcool=t+800;gst=0;stat('Locked.')}}else gst=0;
+      if(flat5){if(!gst)gst=t;else if(t-gst>400&&t-gd>600){gs='idle';gcool=t+800;gst=0;if(mode==='type')locked=true;stat('Keyboard set. Swipe an open hand left across it to clear.')}}else gst=0;
     }
   }
   if(mode==='write'){ink(hands,pp);return}
@@ -226,7 +215,7 @@ function track(){
       const A=tp(fh[17].x,fh[17].y),B=tp(fh[5].x,fh[5].y);
       let a=Math.atan2(B.y-A.y,B.x-A.x);
       if(Math.abs(a)>Math.PI/2)a+=a>0?-Math.PI:Math.PI;
-      kb.a=a;kb.r=.5;kb.w=Math.min(PW()*.98,Math.max(PW()*.2,fp*10));kb.cx=P.x;kb.cy=P.y;palm.done=true;lock=t+600;
+      kb.a=a;kb.r=.5;kb.w=Math.min(PW()*.98,Math.max(PW()*.2,fp*10));kb.cx=P.x;kb.cy=P.y;palm.done=true;lock=t+600;kbOn=true;if(mode==='type')locked=true;
     }
   }else palm=null;
   // Two pinching hands set size, position and twist. One pinching hand drags.
@@ -245,7 +234,7 @@ function track(){
   const thr=$('#sens').value/1000;
   const hover=new Set();
   hands.forEach((h,i)=>{
-    if(h.pinch||h===fist)return;
+    if(h.pinch)return;
     const hk=hit(h[8].x,h[8].y);if(hk)hover.add(hk.c);
     for(const f of[8,12,16,20]){
       const p=h[f],s=S[i*100+f]||(S[i*100+f]={y:p.y,d:0,cd:0,x:p.x,py:p.y});
@@ -257,7 +246,7 @@ function track(){
       }
     }
   });
-  drawKb(hover,t);
+  if(kbOn)drawKb(hover,t);
   marker();
   hands.forEach(h=>[4,8,12,16,20].forEach(f=>{
     ctx.fillStyle=h.pinch?'#ff6369':'#ffffff';
@@ -328,7 +317,6 @@ function drawKb(hover,t){
     const mid=P(k.px+k.pw/2,k.py+k.ph/2),h=Math.hypot(q[3].x-q[0].x,q[3].y-q[0].y);
     ctx.font=`600 ${h*.4}px system-ui`;ctx.fillStyle='rgba(255,255,255,.8)';ctx.fillText(k.label||k.c,mid.x,mid.y);
   });
-  if(locked){const q=P(0,-kb.w*kb.r/2-kb.w*.04);ctx.font='600 16px system-ui';ctx.fillStyle='rgba(255,255,255,.9)';ctx.fillText('LOCKED',q.x,q.y)}
 }
 
 function frame(){
@@ -364,7 +352,7 @@ function setMode(m){
   $('#tType').classList.toggle('on',m==='type');
   $('#tWrite').classList.toggle('on',m==='write');
   stat(m==='type'
-    ?'Pinch with both hands: pull apart to size, twist to rotate. Release to lock. Tap fingers down to type. Pinch with one hand to move it. Or hold one flat hand still for 1 second away from the keyboard to drop one there. Or pinch middle finger + thumb to pin a corner, pull apart, drag out (this also flattens to the surface), then lay your whole hand flat to lock. It starts at hand size and stretches as far as you slide.'
+    ?'Pinch with both hands: pull apart to size, twist to rotate. Release to lock. Tap fingers down to type. Pinch with one hand to move it before it is set. Or hold one flat hand still for 1 second away from the keyboard to drop one there. Or pinch middle finger + thumb to pin a corner, pull apart, drag out (this also flattens to the surface), then lay your whole hand flat to set it. Once set it stays put; swipe an open hand left across it to clear it. It starts at hand size and stretches as far as you slide.'
     :'Write by pointing one finger, or pinch thumb + index like holding a pencil. Wipe with an open hand to erase. Pinch with both hands to move, size and twist the drawing. Pinch middle finger + thumb, pull apart and drag out to set the board. Tap Convert when done.');
 }
 
@@ -412,7 +400,7 @@ $('#side').onclick=()=>{pl=pl==='Right'?'Left':'Right';$('#side').textContent='P
 $('#min').onclick=()=>{const m=document.body.classList.toggle('min');$('#min').textContent=m?'Show controls':'Hide controls'};
 $('#tType').onclick=()=>setMode('type');
 $('#tWrite').onclick=()=>setMode('write');
-$('#reset').onclick=()=>kb&&resetKb();
+$('#reset').onclick=()=>{if(kb){locked=false;kbOn=true;resetKb()}};
 $('#auto').onclick=async()=>{
   if(auto){auto=false;Hm=Hi=null;$('#auto').textContent='Auto flatten';by0=0;by1=1000;strokes.length=0;cur=null;resetKb();setMode(mode);return}
   if(!W)return;
