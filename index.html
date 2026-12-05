@@ -62,7 +62,7 @@ let W=0,H=0,kb=null,lm=null,mode='type',drag=null,lock=0,busy=false;
 const S={},flash={};
 
 // Flatten: a homography maps a flat 1000x1000 plane onto the screen, so keys and ink lie on the surface in perspective.
-let Hm=null,Hi=null,cal=null;
+let Hm=null,Hi=null,cal=null,mdrag=null,fpAvg=0;
 const PW=()=>Hm?1000:W,PH=()=>Hm?1000:H;
 const mapP=(M,x,y)=>{const d=M[6]*x+M[7]*y+M[8];return{x:(M[0]*x+M[1]*y+M[2])/d,y:(M[3]*x+M[4]*y+M[5])/d}};
 const ts=(x,y)=>Hm?mapP(Hm,x/1000,y/1000):{x,y};
@@ -106,14 +106,34 @@ function track(){
   const t=performance.now();
   const r=lm.detectForVideo(vid,t);
   const hands=r.landmarks.map(h=>h.map(p=>({x:p.x*W,y:p.y*H})));
-  const pinches=[];
+  const pinches=[],mps=[];
   hands.forEach(h=>{
     h.sc=Math.hypot(h[0].x-h[9].x,h[0].y-h[9].y)||1;
     h.pinch=Math.hypot(h[4].x-h[8].x,h[4].y-h[8].y)<h.sc*.35;
     if(h.pinch)pinches.push({x:(h[4].x+h[8].x)/2,y:(h[4].y+h[8].y)/2});
+    // Middle finger + thumb pinch is the keyboard-drawing gesture. It also keeps taps and pen off.
+    h.mpinch=!h.pinch&&Math.hypot(h[4].x-h[12].x,h[4].y-h[12].y)<h.sc*.35;
+    if(h.mpinch){h.pinch=true;mps.push(h)}
   });
   const pp=pinches.map(p=>tp(p.x,p.y)).sort((p,q)=>p.x-q.x); // pinch points on the flat plane
   if(mode==='write'){ink(hands,pp);return}
+  // Middle+thumb pinch, then slide: key size comes from your knuckle spacing, row direction from the slide.
+  if(mps.length){
+    const h=mps[0],P=tp((h[4].x+h[12].x)/2,(h[4].y+h[12].y)/2);
+    const K=[5,9,13,17].map(i=>tp(h[i].x,h[i].y)),d=(i)=>Math.hypot(K[i+1].x-K[i].x,K[i+1].y-K[i].y);
+    const fp=(d(0)+d(1)+d(2))/3;
+    fpAvg=fpAvg?fpAvg*.8+fp*.2:fp;
+    const u=Math.min(PW()*.12,Math.max(PW()*.03,fpAvg));
+    mdrag=mdrag||{x:P.x,y:P.y};
+    const vx=P.x-mdrag.x,vy=P.y-mdrag.y;
+    if(Math.hypot(vx,vy)>u){
+      let a=Math.atan2(vy,vx);
+      if(Math.abs(a)>Math.PI/2)a+=a>0?-Math.PI:Math.PI; // keep text upright when sliding leftward
+      kb.a=a;kb.w=u*10;
+      kb.cx=mdrag.x+Math.cos(a)*kb.w/2-Math.sin(a)*kb.w/4;
+      kb.cy=mdrag.y+Math.sin(a)*kb.w/2+Math.cos(a)*kb.w/4;
+    }
+  }else{mdrag=null;fpAvg=0}
   // Two pinching hands set size, position and twist. One pinching hand drags.
   if(pp.length>=2){
     const[a,b]=pp;
@@ -219,7 +239,7 @@ function setMode(m){
   $('#tType').classList.toggle('on',m==='type');
   $('#tWrite').classList.toggle('on',m==='write');
   stat(m==='type'
-    ?'Pinch with both hands: pull apart to size, twist to rotate. Release to lock. Tap fingers down to type. Pinch with one hand to move it.'
+    ?'Pinch with both hands: pull apart to size, twist to rotate. Release to lock. Tap fingers down to type. Pinch with one hand to move it. Or pinch middle finger + thumb and slide to draw a keyboard sized to your hand.'
     :'Point one finger (other fingers curled) and write big on the floor. Open your hand to lift the pen. Pinch with both hands to move, size and twist the drawing. Tap Convert when done.');
 }
 
