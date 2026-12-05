@@ -85,7 +85,7 @@ let W=0,H=0,kb=null,lm=null,mode='type',drag=null,lock=0,busy=false;
 const S={},flash={};
 
 // Flatten: a homography maps a flat 1000x1000 plane onto the screen, so keys and ink lie on the surface in perspective.
-let Hm=null,Hi=null,cal=null,palm=null,auto=false,tilt=null,lastTxt='',peekUntil=0,pl='Right',locked=false,kbOn=true,spts=[],gs='idle',gt=0,gd=0,gst=0,gS=null,gB=null,gcool=0,seen=0,by0=0,by1=1000,ep=null;
+let dq=null,dok=false,Hm=null,Hi=null,cal=null,palm=null,auto=false,tilt=null,lastTxt='',peekUntil=0,pl='Right',locked=false,kbOn=true,spts=[],gs='idle',gt=0,gd=0,gst=0,gS=null,gB=null,gcool=0,seen=0,by0=0,by1=1000,ep=null;
 const PW=()=>Hm?1000:W,PH=()=>Hm?1000:H;
 const mapP=(M,x,y)=>{const d=M[6]*x+M[7]*y+M[8];return{x:(M[0]*x+M[1]*y+M[2])/d,y:(M[3]*x+M[4]*y+M[5])/d}};
 const ts=(x,y)=>Hm?mapP(Hm,x/1000,y/1000):{x,y};
@@ -213,6 +213,7 @@ function track(){
       const dd=(u,v)=>Math.hypot(u.x-v.x,u.y-v.y),top=dd(q[0],q[1]),bot=dd(q[3],q[2]),lf=dd(q[0],q[3]),rt=dd(q[1],q[2]),sc=h0.sc;
       // Reject near-degenerate quads (corners still bunched together right after the pinch): they make the board explode toward the camera.
       const sane=top>sc*.8&&bot>sc*.8&&lf>sc*.15&&rt>sc*.3&&top/bot<3&&bot/top<3&&lf/rt<5&&rt/lf<5&&Math.abs(cr)>sc*sc*.1;
+      if(!flat5){dq=q;dok=sane&&m.every(isFinite)}
       if(!flat5&&sane&&m.every(isFinite)){
         // keyboard-shaped (2:1) board occupies plane y 250..750
         Hm=mul3(m,[1,0,0,0,2,-.5,0,0,1]);Hi=inv3(Hm);by0=250;by1=750;auto=false;$('#auto').textContent='Auto flatten';$('#flat').textContent='Unflatten';
@@ -336,7 +337,14 @@ function frame(){
     $('#clr').hidden=!(mode==='write'?(locked||Hm):kbOn);
     $('#clr').textContent=mode==='write'?'Clear board':'Clear keyboard';
     if(auto&&tilt){Hm=tiltMatrix();Hi=inv3(Hm);by0=0;by1=1000}
-    if(cal||(gs==='drag'&&Hm&&!locked)){ // outline only while calibrating or dragging out, never as a leftover box
+    if(gs==='pinned'&&gS){ctx.fillStyle='#7dd3fc';ctx.beginPath();ctx.arc(gS.x,gS.y,12,0,7);ctx.fill()}
+    if(gs==='drag'&&dq&&!locked){ // live feedback: blue = good shape, red = too squashed, keep spreading
+      ctx.strokeStyle=ctx.fillStyle=dok?'#7dd3fc':'#ff6369';ctx.lineWidth=3;
+      ctx.beginPath();dq.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.closePath();ctx.stroke();
+      dq.forEach(p=>{ctx.beginPath();ctx.arc(p.x,p.y,8,0,7);ctx.fill()});
+    }
+    if(gs!=='drag')dq=null;
+    if(cal){ // outline only while calibrating or dragging out, never as a leftover box
       const q=cal||[ts(0,by0),ts(1000,by0),ts(1000,by1),ts(0,by1)];
       ctx.strokeStyle=ctx.fillStyle='#7dd3fc';ctx.lineWidth=2;
       ctx.beginPath();q.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));if(q.length===4)ctx.closePath();ctx.stroke();
