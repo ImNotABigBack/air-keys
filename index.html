@@ -66,33 +66,40 @@ const L=[];
   .forEach(([s,o],r)=>[...s].forEach((c,i)=>L.push({c,x:o+i,r,w:1})));
 L.push({c:'⌫',x:8,r:3,w:2},{c:' ',x:2,r:4,w:6,label:'space'},{c:'\n',x:8,r:4,w:2,label:'enter'});
 
+// Key rects are in the keyboard's own frame (origin at its center, unrotated).
 function keys(){
-  const u=kb.w/10,x0=kb.cx-kb.w/2,y0=kb.cy-kb.w/4;
+  const u=kb.w/10,x0=-kb.w/2,y0=-kb.w/4;
   return L.map(k=>({...k,px:x0+k.x*u,py:y0+k.r*u,pw:k.w*u,ph:u}));
 }
-function hit(x,y){return keys().find(k=>x>=k.px&&x<=k.px+k.pw&&y>=k.py&&y<=k.py+k.ph)}
+function hit(x,y){
+  const dx=x-kb.cx,dy=y-kb.cy,c=Math.cos(kb.a),s=Math.sin(kb.a);
+  const lx=dx*c+dy*s,ly=-dx*s+dy*c;
+  return keys().find(k=>lx>=k.px&&lx<=k.px+k.pw&&ly>=k.py&&ly<=k.py+k.ph);
+}
 function press(k,t){
   const c=k.c;
   if(c==='⌫')out.value=out.value.slice(0,-1);
   else out.value+=/[A-Z]/.test(c)?c.toLowerCase():c;
   flash[c]=t+160;
 }
-function resetKb(){kb={cx:W/2,cy:H*.62,w:Math.min(W*.85,H*1.6)}}
+function resetKb(){kb={cx:W/2,cy:H*.62,w:Math.min(W*.85,H*1.6),a:0}}
 
 function track(){
   const t=performance.now();
   const r=lm.detectForVideo(vid,t);
   const hands=r.landmarks.map(h=>h.map(p=>({x:p.x*W,y:p.y*H})));
-  if(mode==='write'){ink(hands);return}
   const pinches=[];
   hands.forEach(h=>{
     h.sc=Math.hypot(h[0].x-h[9].x,h[0].y-h[9].y)||1;
     h.pinch=Math.hypot(h[4].x-h[8].x,h[4].y-h[8].y)<h.sc*.35;
     if(h.pinch)pinches.push({x:(h[4].x+h[8].x)/2,y:(h[4].y+h[8].y)/2});
   });
-  // Two pinching hands set size and position. One pinching hand drags.
+  pinches.sort((p,q)=>p.x-q.x);
+  if(mode==='write'){ink(hands,pinches);return}
+  // Two pinching hands set size, position and twist. One pinching hand drags.
   if(pinches.length>=2){
     const[a,b]=pinches;
+    kb.a=Math.atan2(b.y-a.y,b.x-a.x);
     kb.w=Math.min(W*.98,Math.max(W*.2,Math.hypot(a.x-b.x,a.y-b.y)));
     kb.cx=(a.x+b.x)/2;kb.cy=(a.y+b.y)/2;drag=null;
   }else if(pinches.length===1){
@@ -127,9 +134,19 @@ function track(){
 // Ink: a pointing hand (index up, other fingers curled) writes. Open hand lifts the pen.
 const strokes=[];let cur=null;
 const ext=(h,tip,pip)=>Math.hypot(h[0].x-h[tip].x,h[0].y-h[tip].y)>Math.hypot(h[0].x-h[pip].x,h[0].y-h[pip].y)*1.05;
-function ink(hands){
+let pv=null;
+function ink(hands,pinches){
+  // Two pinching hands move, scale and twist the whole drawing.
+  if(pinches.length>=2){
+    const[a,b]=pinches,c={x:(a.x+b.x)/2,y:(a.y+b.y)/2,d:Math.hypot(b.x-a.x,b.y-a.y),t:Math.atan2(b.y-a.y,b.x-a.x)};
+    if(pv&&pv.d>20){
+      const sc=c.d/pv.d,r=c.t-pv.t,co=Math.cos(r)*sc,si=Math.sin(r)*sc;
+      strokes.forEach(st=>st.forEach(p=>{const x=p.x-pv.x,y=p.y-pv.y;p.x=c.x+x*co-y*si;p.y=c.y+x*si+y*co}));
+    }
+    pv=c;cur=null;
+  }else pv=null;
   const h=hands[0];
-  const down=h&&ext(h,8,6)&&!ext(h,12,10)&&!ext(h,16,14)&&!ext(h,20,18);
+  const down=h&&!h.pinch&&ext(h,8,6)&&!ext(h,12,10)&&!ext(h,16,14)&&!ext(h,20,18);
   if(down){
     const p={x:h[8].x,y:h[8].y};
     if(!cur){cur=[p];strokes.push(cur)}
@@ -144,6 +161,7 @@ function drawKb(hover,t){
   const fs=kb.w/10*.42;
   ctx.font=`600 ${fs}px system-ui`;ctx.textAlign='center';ctx.textBaseline='middle';
   ctx.lineWidth=2;
+  ctx.save();ctx.translate(kb.cx,kb.cy);ctx.rotate(kb.a);
   keys().forEach(k=>{
     const on=flash[k.c]>t,hv=hover.has(k.c);
     ctx.fillStyle=on?'rgba(255,99,105,.85)':hv?'rgba(125,211,252,.55)':'rgba(15,20,28,.45)';
@@ -151,6 +169,7 @@ function drawKb(hover,t){
     ctx.beginPath();ctx.roundRect(k.px+2,k.py+2,k.pw-4,k.ph-4,8);ctx.fill();ctx.stroke();
     ctx.fillStyle='#fff';ctx.fillText(k.label||k.c,k.px+k.pw/2,k.py+k.ph/2);
   });
+  ctx.restore();
 }
 
 function frame(){
@@ -177,8 +196,8 @@ function setMode(m){
   $('#tType').classList.toggle('on',m==='type');
   $('#tWrite').classList.toggle('on',m==='write');
   stat(m==='type'
-    ?'Pinch with both hands and pull apart to size the keyboard. Release to lock. Tap fingers down to type. Pinch with one hand to move it.'
-    :'Point one finger (other fingers curled) and write big on the floor. Open your hand to lift the pen. Tap Convert when done.');
+    ?'Pinch with both hands: pull apart to size, twist to rotate. Release to lock. Tap fingers down to type. Pinch with one hand to move it.'
+    :'Point one finger (other fingers curled) and write big on the floor. Open your hand to lift the pen. Pinch with both hands to move, size and twist the drawing. Tap Convert when done.');
 }
 
 $('#go').onclick=async()=>{
