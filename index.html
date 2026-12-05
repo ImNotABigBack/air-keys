@@ -53,12 +53,15 @@ textarea{width:100%;height:5.5em;resize:none;border-radius:12px;border:0;padding
   <div id="peek" aria-live="off"></div>
 </div>
 <div id="tip" aria-live="polite"></div>
-<div id="stat">Build 3. Tap Start camera. Phone should look down at your hands from about 45 to 60 degrees.</div>
+<div id="stat">Build 4. Tap Start camera. Phone should look down at your hands from about 45 to 60 degrees.</div>
 <div id="bar">
   <label class="t-only">Tap sensitivity (right = easier) <input id="sens" type="range" min="15" max="70" value="50"></label>
   <button id="cap" class="w-only" type="button" disabled>Convert ink to text</button>
   <button id="wipe" class="w-only" type="button">Clear ink</button>
   <details id="more"><summary>More options</summary>
+    <button id="rotL" type="button">Rotate left</button>
+    <button id="rotR" type="button">Rotate right</button>
+    <button id="rot180" type="button">Flip upside down</button>
     <button id="dbgBtn" type="button">Debug text: on</button>
     <div id="moreBox">
       <button id="reset" class="t-only" type="button">Reset keyboard</button>
@@ -175,7 +178,7 @@ function track(){
     if(h.pinch)pinches.push({x:(h[4].x+h[8].x)/2,y:(h[4].y+h[8].y)/2,h});
     // Middle finger + thumb pinch is the keyboard-drawing gesture. It also keeps taps and pen off.
     h.mpinch=!h.pinch&&isPlace(h)&&Math.hypot(h[4].x-h[12].x,h[4].y-h[12].y)<h.sc*.35;
-    if(h.mpinch){h.pinch=true;mps.push(h)}
+    h.mpinch=false; // middle-finger pinch placement removed: only the finger gun places the keyboard
   });
   const pp=mode==='type'?[]:pinches.filter(p=>mode==='write'||isPlace(p.h)).map(p=>tp(p.x,p.y)).sort((p,q)=>p.x-q.x); // pinch points on the flat plane
 
@@ -184,7 +187,7 @@ function track(){
   // The four corners are the real rectangle on the floor, so they also give the perspective (flatten). A fully flat hand locks.
   // Once set, the keyboard stays put. Swipe an open hand to the left across it to clear it and drag out a new one.
   // Swipe: any open-ish hand (3+ fingers out), either hand. Points expire by time, so a flickering hand does not reset the swipe.
-  const op=mode==='type'&&kbOn&&gs==='idle'&&hands.find(h=>!h.pinch&&[[8,6],[12,10],[16,14],[20,18]].filter(f=>ext(h,f[0],f[1])).length>=2);
+  const op=false&&mode==='type'&&kbOn&&gs==='idle'&&hands.find(h=>!h.pinch&&[[8,6],[12,10],[16,14],[20,18]].filter(f=>ext(h,f[0],f[1])).length>=2);
   if(op){
     spts.push({t,x:op[9].x,y:op[9].y,s:op.size});
     while(spts.length&&t-spts[0].t>500)spts.shift();
@@ -217,6 +220,7 @@ function track(){
       let q=[gS,{x:A.x,y:A.y},{x:B.x,y:B.y},gB]; // left side stays pinned, right side follows your fingers, so the quad can taper like the floor does
       const cr=(q[1].x-q[0].x)*(q[2].y-q[1].y)-(q[1].y-q[0].y)*(q[2].x-q[1].x);
       if(cr<0)q=[q[1],q[0],q[3],q[2]]; // dragged leftward: swap sides
+      if((q[0].y+q[1].y)>(q[2].y+q[3].y))q=[q[2],q[3],q[0],q[1]]; // keys always read upright: top edge is the one higher on screen
       const m=quadMatrix(q);
       const dd=(u,v)=>Math.hypot(u.x-v.x,u.y-v.y),top=dd(q[0],q[1]),bot=dd(q[3],q[2]),lf=dd(q[0],q[3]),rt=dd(q[1],q[2]),sc=h0.sc;
       // Reject near-degenerate quads (corners still bunched together right after the pinch): they make the board explode toward the camera.
@@ -235,7 +239,7 @@ function track(){
   if(mode==='write'){ink(hands,pp);return}
   // Flat hand held still for 1s, away from the keyboard: drop a keyboard under the hand, rotated and sized to it.
   const fh=hands.find(h=>!h.pinch&&isPlace(h)&&ext(h,8,6)&&ext(h,12,10)&&ext(h,16,14)&&ext(h,20,18));
-  if(fh&&!locked&&gs==='idle'&&!inKb(fh[9].x,fh[9].y)){
+  if(false&&fh&&!locked&&gs==='idle'&&!inKb(fh[9].x,fh[9].y)){
     const P=tp(fh[9].x,fh[9].y),fp=pitch(fh);
     if(!palm||Math.hypot(P.x-palm.x,P.y-palm.y)>fp)palm={x:P.x,y:P.y,t,done:false};
     else if(!palm.done&&t-palm.t>1000){
@@ -318,7 +322,7 @@ function ink(hands,pinches){
   marker();
 }
 
-function setKb(t){gs='idle';gcool=t+800;gst=0;locked=true;stat(mode==='write'?'Board set. Draw on it. Tap Clear board to start a new one.':'Keyboard set. Swipe an open hand across it, or tap Clear keyboard, to clear.')}
+function setKb(t){gs='idle';gcool=t+800;gst=0;locked=true;stat(mode==='write'?'Board set. Draw on it. Tap Clear board to start a new one.':'Keyboard set. Tap Clear keyboard to start over.')}
 function marker(){if(gs==='pinned'){ctx.fillStyle='#ff6369';ctx.beginPath();ctx.arc(gS.x,gS.y,12,0,7);ctx.fill()}}
 
 function drawKb(hover,t){
@@ -380,7 +384,7 @@ function setMode(m){
   $('#tType').classList.toggle('on',m==='type');
   $('#tWrite').classList.toggle('on',m==='write');
   stat(m==='type'
-    ?'Tap fingers down to type. Or hold one flat hand still for 1 second away from the keyboard to drop one there. Or pinch middle finger + thumb to pin a corner, pull apart, drag out (this also flattens to the surface), then lay your hand flat to set it (or wait 6 seconds, or tap the screen). Once set it stays put; swipe an open hand across it, or tap Clear keyboard, to clear it.'
+    ?'Tap fingers down to type. Or hold one flat hand still for 1 second away from the keyboard to drop one there. Or pinch middle finger + thumb to pin a corner, pull apart, drag out (this also flattens to the surface), then lay your hand flat to set it (or wait 6 seconds, or tap the screen). Once set it stays put; tap Clear keyboard to clear it.'
     :'Write by pointing one finger, or pinch thumb + index like holding a pencil. Wipe with an open hand to erase. Pinch with both hands to move, size and twist the drawing. Pinch middle finger + thumb, pull apart and drag out the board, then lay your hand flat to set it (or wait 6 seconds, or tap the screen). Once set it stays put. Tap Convert when done.');
 }
 
@@ -431,6 +435,7 @@ $('#clr').onclick=()=>{
   if(mode==='write'){Hm=Hi=cal=null;auto=false;by0=0;by1=1000;strokes.length=0;cur=null;$('#flat').textContent='Flatten';$('#auto').textContent='Auto flatten';stat('Board cleared. Drag out a new one.')}
   else{kbOn=false;stat('Keyboard cleared. Drag out a new one.')}
 };
+$('#rotL').onclick=()=>{kb.a-=Math.PI/12};$('#rotR').onclick=()=>{kb.a+=Math.PI/12};$('#rot180').onclick=()=>{kb.a+=Math.PI};
 $('#dbgBtn').onclick=()=>{showDbg=!showDbg;$('#dbgBtn').textContent='Debug text: '+(showDbg?'on':'off')};
 $('#min').onclick=()=>{const m=document.body.classList.toggle('min');$('#min').textContent=m?'Show controls':'Hide controls'};
 $('#tType').onclick=()=>setMode('type');
@@ -463,6 +468,11 @@ $('#flat').onclick=()=>{
 };
 cv.addEventListener('pointerdown',e=>{
   if(gs==='drag')return setKb(performance.now());
+  if(!cal&&mode==='type'&&!locked&&gs==='idle'){ // tap anywhere: drop a keyboard right there
+    const r=cv.getBoundingClientRect(),k=Math.min(r.width/W,r.height/H);
+    const sx=(e.clientX-r.left-(r.width-W*k)/2)/k,sy=(e.clientY-r.top-(r.height-H*k)/2)/k,P=tp(sx,sy);
+    kb.cx=P.x;kb.cy=P.y;kb.w=PW()*(Hm?.8:.7);kb.r=.5;kb.a=0;kbOn=true;locked=true;gcool=performance.now()+600;
+    stat('Keyboard dropped where you tapped. Use Rotate in More options to turn it, Clear keyboard to start over.');return}
   if(!cal)return;
   const r=cv.getBoundingClientRect(),k=Math.min(r.width/W,r.height/H);
   cal.push({x:(e.clientX-r.left-(r.width-W*k)/2)/k,y:(e.clientY-r.top-(r.height-H*k)/2)/k});
