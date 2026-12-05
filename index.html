@@ -373,7 +373,7 @@ function track(){
   if(mode==='type'){ctx.save();ctx.lineCap=ctx.lineJoin='round';ctx.strokeStyle='#ffb703';ctx.lineWidth=Math.max(6,W/150);
     const dr=a=>a.forEach(s=>{ctx.beginPath();s.forEach((p,i)=>{const q=ts(p.x,p.y);i?ctx.lineTo(q.x,q.y):ctx.moveTo(q.x,q.y)});ctx.stroke()});
     dr(strokes);
-    for(let i=fading.length;i--;){const a=1-(t-fading[i].t0)/600;if(a<=0){fading.splice(i,1);continue}ctx.globalAlpha=a;dr(fading[i].s)}
+    for(let i=fading.length;i--;){const f=fading[i],n=f.s.length;if(t-f.t0>600+n*150){fading.splice(i,1);continue}f.s.forEach((st,j)=>{const a=1-(t-f.t0-j*150)/600;if(a>0){ctx.globalAlpha=Math.min(1,a);dr([st])}})}
     ctx.restore()}
   if(swTrail.length>1){ctx.save();ctx.strokeStyle='#00e5ff';ctx.lineWidth=6;ctx.lineCap=ctx.lineJoin='round';ctx.beginPath();swTrail.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.stroke();ctx.restore()}
   marker();
@@ -405,7 +405,7 @@ function boxFrom(st){
   const ext=a=>{const c=Math.cos(a),s=Math.sin(a);let u0=1e9,u1=-1e9,v0=1e9,v1=-1e9;P.forEach(p=>{const u=p.x*c+p.y*s,v=-p.x*s+p.y*c;u0=Math.min(u0,u);u1=Math.max(u1,u);v0=Math.min(v0,v);v1=Math.max(v1,v)});return{u0,u1,v0,v1,A:(u1-u0)*(v1-v0)}};
   let best=0,ba=1e18;for(let d=0;d<90;d+=2){const e=ext(d*Math.PI/180);if(e.A<ba){ba=e.A;best=d}}
   if(best>=45)best-=90;
-  if(Math.abs(best)<=15)best=0; // near-level shapes straighten to exactly level
+  if(Math.abs(best)<=30)best=0; // hand-drawn shapes straighten to exactly level
   const a=best*Math.PI/180,e=ext(a),c=Math.cos(a),s=Math.sin(a),pt=(u,v)=>({x:u*c-v*s,y:u*s+v*c});
   return[pt(e.u0,e.v0),pt(e.u1,e.v0),pt(e.u1,e.v1),pt(e.u0,e.v1)];
 }
