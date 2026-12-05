@@ -209,7 +209,10 @@ function track(){
       const cr=(q[1].x-q[0].x)*(q[2].y-q[1].y)-(q[1].y-q[0].y)*(q[2].x-q[1].x);
       if(cr<0)q=[q[1],q[0],q[3],q[2]]; // dragged leftward: swap sides
       const m=quadMatrix(q);
-      if(!flat5&&Math.abs(cr)>W*W*.002&&m.every(isFinite)){
+      const dd=(u,v)=>Math.hypot(u.x-v.x,u.y-v.y),top=dd(q[0],q[1]),bot=dd(q[3],q[2]),lf=dd(q[0],q[3]),rt=dd(q[1],q[2]),sc=h0.sc;
+      // Reject near-degenerate quads (corners still bunched together right after the pinch): they make the board explode toward the camera.
+      const sane=top>sc*1.2&&bot>sc*1.2&&lf>sc*.4&&rt>sc*.4&&top/bot<2.2&&bot/top<2.2&&lf/rt<2.2&&rt/lf<2.2&&Math.abs(cr)>sc*sc*.8;
+      if(!flat5&&sane&&m.every(isFinite)){
         // keyboard-shaped (2:1) board occupies plane y 250..750
         Hm=mul3(m,[1,0,0,0,2,-.5,0,0,1]);Hi=inv3(Hm);by0=250;by1=750;auto=false;$('#auto').textContent='Auto flatten';$('#flat').textContent='Unflatten';
         kb.cx=500;kb.cy=500;kb.w=1000;kb.r=.5;kb.a=0;
