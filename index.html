@@ -288,7 +288,7 @@ function track(){
   // Tap = a fast downward fingertip move that then stops. Key is where it stopped.
   if(!swOn&&mode==='type'){ // pinch thumb + index = pen
     const ph=hands.find(h=>h.pinch);
-    if(ph){const p=tp((ph[4].x+ph[8].x)/2,(ph[4].y+ph[8].y)/2);if(!cur){cur=[p];strokes.push(cur)}else cur.push(p);lock=t+400}else{if(cur)penUp(t);cur=null}
+    if(ph){const p=tp((ph[4].x+ph[8].x)/2,(ph[4].y+ph[8].y)/2);p.t=t;if(!cur){cur=[p];strokes.push(cur)}else cur.push(p);lock=t+400}else{if(cur)penUp(t);cur=null}
     if(strokes.length&&!cur&&!ocrBusy&&t-penT>1500)convertInk(t);
   }
   if(mode==='type'&&!locked&&gs==='idle'){ // two-finger box: pointers together at top centre, spread for width, pull down, bring back together
@@ -394,16 +394,28 @@ function penUp(t){
   if(strokes.length){strokes.length=0;stat('Crossed out.')}
   else if(lastConv&&t-lastConv.t<5000&&out.value.endsWith(lastConv.txt)){out.value=out.value.slice(0,-lastConv.txt.length);lastConv=null;stat('Crossed out.')}
 }
+// Google's unofficial handwriting endpoint reads stroke order and timing; it may block browser calls, so any failure falls back to OCR.
+async function googleRead(strokes){
+  const c=new AbortController(),to=setTimeout(()=>c.abort(),4000);
+  try{
+    const ink=strokes.map(st=>[st.map(p=>Math.round(p.x)),st.map(p=>Math.round(p.y)),st.map(p=>Math.round(p.t-st[0].t))]);
+    const r=await fetch('https://www.google.com/inputtools/request?ime=handwriting&app=mobilesearch&cs=1&oe=UTF-8',{method:'POST',signal:c.signal,headers:{'Content-Type':'text/plain'},body:JSON.stringify({options:'enable_pre_space',requests:[{writing_guide:{writing_area_width:PW(),writing_area_height:PH()},ink,language:'en'}]})});
+    const j=await r.json();
+    return j[0]==='SUCCESS'?(j[1][0][1][0]||'').trim():'';
+  }catch(e){return ''}finally{clearTimeout(to)}
+}
 async function convertInk(t){
   const copy=strokes.splice(0);fading.push({s:copy,t0:t});ocrBusy=true;
   try{
     let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;copy.forEach(st=>st.forEach(p=>{x0=Math.min(x0,p.x);y0=Math.min(y0,p.y);x1=Math.max(x1,p.x);y1=Math.max(y1,p.y)}));
+    let txt=copy.every(st=>st[0].t!=null)?await googleRead(copy):'';
+    if(!txt){
     if(!window.Tesseract)await loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js');
     const c=document.createElement('canvas'),m=30;c.width=x1-x0+2*m;c.height=y1-y0+2*m;
     const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);
     g.strokeStyle='#000';g.lineWidth=Math.max(8,c.height/12);g.lineCap=g.lineJoin='round';
     copy.forEach(st=>{g.beginPath();st.forEach((p,i)=>i?g.lineTo(p.x-x0+m,p.y-y0+m):g.moveTo(p.x-x0+m,p.y-y0+m));g.stroke()});
-    const txt=(await Tesseract.recognize(c,'eng')).data.text.trim();
+    txt=(await Tesseract.recognize(c,'eng')).data.text.trim();}
     if(txt){const add=(out.value&&!/\s$/.test(out.value)?' ':'')+txt;out.value+=add;lastConv={txt:add,t:performance.now()}}
   }catch(e){stat('Reading failed: '+(e.message||e))}
   ocrBusy=false;
