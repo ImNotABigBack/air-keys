@@ -288,7 +288,8 @@ function track(){
   // Tap = a fast downward fingertip move that then stops. Key is where it stopped.
   if(!swOn&&mode==='type'){ // pinch thumb + index = pen
     const ph=hands.find(h=>h.pinch);
-    if(ph){const p=tp((ph[4].x+ph[8].x)/2,(ph[4].y+ph[8].y)/2);if(!cur){cur=[p];strokes.push(cur)}else cur.push(p);lock=t+400}else cur=null;
+    if(ph){const p=tp((ph[4].x+ph[8].x)/2,(ph[4].y+ph[8].y)/2);if(!cur){cur=[p];strokes.push(cur)}else cur.push(p);lock=t+400}else{if(cur)penUp(t);cur=null}
+    if(strokes.length&&!cur&&!ocrBusy&&t-penT>1500)convertInk(t);
   }
   if(swOn&&mode==='type'&&kbOn){
     const ph=hands.find(h=>h.pinch);
@@ -322,7 +323,11 @@ function track(){
     }
   });
   if(kbOn)drawKb(hover,t);
-  if(mode==='type'&&strokes.length){ctx.save();ctx.lineCap=ctx.lineJoin='round';ctx.strokeStyle='#ff6369';ctx.lineWidth=Math.max(6,W/150);strokes.forEach(s=>{ctx.beginPath();s.forEach((p,i)=>{const q=ts(p.x,p.y);i?ctx.lineTo(q.x,q.y):ctx.moveTo(q.x,q.y)});ctx.stroke()});ctx.restore()}
+  if(mode==='type'){ctx.save();ctx.lineCap=ctx.lineJoin='round';ctx.strokeStyle='#ff6369';ctx.lineWidth=Math.max(6,W/150);
+    const dr=a=>a.forEach(s=>{ctx.beginPath();s.forEach((p,i)=>{const q=ts(p.x,p.y);i?ctx.lineTo(q.x,q.y):ctx.moveTo(q.x,q.y)});ctx.stroke()});
+    dr(strokes);
+    for(let i=fading.length;i--;){const a=1-(t-fading[i].t0)/600;if(a<=0){fading.splice(i,1);continue}ctx.globalAlpha=a;dr(fading[i].s)}
+    ctx.restore()}
   if(swTrail.length>1){ctx.save();ctx.strokeStyle='#7dd3fc';ctx.lineWidth=6;ctx.lineCap=ctx.lineJoin='round';ctx.beginPath();swTrail.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.stroke();ctx.restore()}
   marker();
   hands.forEach(h=>[4,8,12,16,20].forEach(f=>{
@@ -332,7 +337,35 @@ function track(){
 }
 
 // Ink: a pointing hand (index up, other fingers curled) writes. Open hand lifts the pen.
-const strokes=[];let cur=null;
+const strokes=[];let cur=null,penT=0,ocrBusy=false,lastConv=null;const fading=[];
+// Keyboard-mode pen: ink holds 1.5s after the pen lifts, then fades and is read into typed text. A scribble over it cancels it.
+function scribble(st){
+  if(st.length<8)return false;
+  let rev=0,dir=0,lx=st[0].x,minx=lx,maxx=lx;const th=W/80;
+  for(const p of st){minx=Math.min(minx,p.x);maxx=Math.max(maxx,p.x);const d=p.x-lx;if(Math.abs(d)>th){const sg=Math.sign(d);if(dir&&sg!==dir)rev++;dir=sg;lx=p.x}}
+  return rev>=4&&maxx-minx>W/25;
+}
+function penUp(t){
+  penT=t;
+  if(!scribble(cur))return;
+  strokes.pop();
+  if(strokes.length){strokes.length=0;stat('Crossed out.')}
+  else if(lastConv&&t-lastConv.t<5000&&out.value.endsWith(lastConv.txt)){out.value=out.value.slice(0,-lastConv.txt.length);lastConv=null;stat('Crossed out.')}
+}
+async function convertInk(t){
+  const copy=strokes.splice(0);fading.push({s:copy,t0:t});ocrBusy=true;
+  try{
+    let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;copy.forEach(st=>st.forEach(p=>{x0=Math.min(x0,p.x);y0=Math.min(y0,p.y);x1=Math.max(x1,p.x);y1=Math.max(y1,p.y)}));
+    if(!window.Tesseract)await loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js');
+    const c=document.createElement('canvas'),m=30;c.width=x1-x0+2*m;c.height=y1-y0+2*m;
+    const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);
+    g.strokeStyle='#000';g.lineWidth=Math.max(8,c.height/12);g.lineCap=g.lineJoin='round';
+    copy.forEach(st=>{g.beginPath();st.forEach((p,i)=>i?g.lineTo(p.x-x0+m,p.y-y0+m):g.moveTo(p.x-x0+m,p.y-y0+m));g.stroke()});
+    const txt=(await Tesseract.recognize(c,'eng')).data.text.trim();
+    if(txt){const add=(out.value&&!/\s$/.test(out.value)?' ':'')+txt;out.value+=add;lastConv={txt:add,t:performance.now()}}
+  }catch(e){stat('Reading failed: '+(e.message||e))}
+  ocrBusy=false;
+}
 const ext=(h,tip,pip)=>Math.hypot(h[0].x-h[tip].x,h[0].y-h[tip].y)>Math.hypot(h[0].x-h[pip].x,h[0].y-h[pip].y)*1.05;
 let pv=null;
 function ink(hands,pinches){
