@@ -296,10 +296,13 @@ function track(){
     if(ps.length===2){
       const A=ps[0][8],B=ps[1][8],sc=(ps[0].sc+ps[1].sc)/2,d=Math.hypot(A.x-B.x,A.y-B.y),my=(A.y+B.y)/2;
       lock=t+400;tf.last=t;
-      if(tf.s==='idle'){if(d<sc*.9){if(!tf.t)tf.t=t;else if(t-tf.t>400){tf={s:'open',t0:t,last:t,y0:my,TL:{x:A.x,y:A.y},TR:{x:B.x,y:B.y}};stat('Spread your fingers along the top edge, then pull both down.')}}else tf.t=0}
+      const mx=(A.x+B.x)/2;
+      if(tf.s==='idle'){if(d>sc*1.2&&Math.abs(A.y-B.y)<sc*.7){if(!tf.t||Math.hypot(mx-tf.mx,my-tf.my)>sc*.4){tf.t=t;tf.mx=mx;tf.my=my}else if(t-tf.t>500){tf={s:'open',t0:t,last:t,y0:my,TL:{x:A.x,y:A.y},TR:{x:B.x,y:B.y}};stat('Width set. Pull both fingers down, then bring them together.')}}else tf.t=0}
       else if(t-tf.t0>8000){tf={s:'idle',t:0};stat('Timed out. Try again.')}
       else if(tf.s==='open'){if(my-tf.y0<sc*.5){tf.TL={x:A.x,y:A.y};tf.TR={x:B.x,y:B.y}}else{tf.s='down';stat('Now bring your fingers back together at the bottom.')}}
-      else if(d<sc*.9&&my-tf.y0>sc*1.2){
+      else if(!(d<sc*.9&&my-tf.y0>sc*1.2))tf.m=0;
+      else if(!tf.m)tf.m=t;
+      else if(t-tf.m>300){
         const dn={x:(A.x+B.x)/2-(tf.TL.x+tf.TR.x)/2,y:my-(tf.TL.y+tf.TR.y)/2},q=[tf.TL,tf.TR,{x:tf.TR.x+dn.x,y:tf.TR.y+dn.y},{x:tf.TL.x+dn.x,y:tf.TL.y+dn.y}],m=quadMatrix(q);
         tf={s:'idle',t:0};
         if(Math.hypot(q[0].x-q[1].x,q[0].y-q[1].y)>sc*1.5&&m.every(isFinite)){
@@ -513,7 +516,7 @@ function setMode(m){
   $('#tType').classList.toggle('on',m==='type');
   $('#tWrite').classList.toggle('on',m==='write');
   stat(m==='type'
-    ?'Easiest: tap the screen where you want the keyboard. Or put both pointer fingers together at the top centre, spread them wide, pull down, and bring them back together. Or make a finger gun (index and thumb out, other fingers curled), hold still, then drag your hand across the floor; drop your thumb to set it. Tap fingers down to type, or swipe-type: pinch thumb + index, glide over the letters of a word, release. Rotate and Clear are under More options.'
+    ?'Easiest: tap the screen where you want the keyboard. Or hold both pointer fingers apart at the top (that sets the width), pull down, and bring them together to set it. Or make a finger gun (index and thumb out, other fingers curled), hold still, then drag your hand across the floor; drop your thumb to set it. Tap fingers down to type, or swipe-type: pinch thumb + index, glide over the letters of a word, release. Rotate and Clear are under More options.'
     :'Write by pointing one finger, or pinch thumb + index like holding a pencil. Wipe with an open hand to erase. Pinch with both hands to move, size and twist the drawing. Make a finger gun, hold still, drag out the board, then drop your thumb to set it (or wait 6 seconds, or tap the screen). Once set it stays put. Tap Convert when done.');
 }
 
