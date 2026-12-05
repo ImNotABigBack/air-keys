@@ -21,7 +21,7 @@ button:focus-visible,textarea:focus-visible{outline:3px solid var(--key);outline
 canvas{width:100%;height:100%;object-fit:contain;display:block}
 #go{position:absolute;inset:auto 16px 16px;}
 #min{position:absolute;top:8px;right:8px;min-height:36px;padding:6px 12px;font-size:.875rem;background:rgba(0,0,0,.6);color:#fff}
-#peek{position:absolute;left:8px;right:8px;bottom:8px;display:none;padding:6px 10px;border-radius:10px;background:rgba(0,0,0,.6);color:#fff;font-size:.9375rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;direction:rtl;text-align:left}
+#peek{transition:opacity .4s;position:absolute;left:8px;right:8px;bottom:8px;display:none;padding:6px 10px;border-radius:10px;background:rgba(0,0,0,.6);color:#fff;font-size:.9375rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;direction:rtl;text-align:left}
 body.min #peek{display:block}
 body.min .tabs,body.min #tip,body.min #stat,body.min #bar,body.min #out,body.min .row{display:none}
 #tip{font-size:.875rem;color:var(--accent);min-height:1.2em}
@@ -51,6 +51,7 @@ textarea{width:100%;height:5.5em;resize:none;border-radius:12px;border:0;padding
   <button id="flat" type="button">Flatten</button>
   <button id="auto" type="button">Auto flatten</button>
   <button id="flip" type="button">Flip camera</button>
+  <label>Keyboard see-through <input id="alpha" type="range" min="3" max="60" value="12"></label>
   <label class="t-only">Tap sensitivity <input id="sens" type="range" min="15" max="70" value="35"></label>
   <button id="reset" class="t-only" type="button">Reset keyboard</button>
   <button id="cap" class="w-only" type="button" disabled>Convert ink to text</button>
@@ -72,7 +73,7 @@ let W=0,H=0,kb=null,lm=null,mode='type',drag=null,lock=0,busy=false;
 const S={},flash={};
 
 // Flatten: a homography maps a flat 1000x1000 plane onto the screen, so keys and ink lie on the surface in perspective.
-let Hm=null,Hi=null,cal=null,palm=null,auto=false,tilt=null,gs='idle',gt=0,gd=0,gst=0,gS=null,gcool=0,seen=0,by0=0,by1=1000,ep=null;
+let Hm=null,Hi=null,cal=null,palm=null,auto=false,tilt=null,lastTxt='',peekUntil=0,gs='idle',gt=0,gd=0,gst=0,gS=null,gcool=0,seen=0,by0=0,by1=1000,ep=null;
 const PW=()=>Hm?1000:W,PH=()=>Hm?1000:H;
 const mapP=(M,x,y)=>{const d=M[6]*x+M[7]*y+M[8];return{x:(M[0]*x+M[1]*y+M[2])/d,y:(M[3]*x+M[4]*y+M[5])/d}};
 const ts=(x,y)=>Hm?mapP(Hm,x/1000,y/1000):{x,y};
@@ -281,16 +282,17 @@ function ink(hands,pinches){
 function marker(){if(gs==='pinned'){ctx.fillStyle='#ff6369';ctx.beginPath();ctx.arc(gS.x,gS.y,12,0,7);ctx.fill()}}
 
 function drawKb(hover,t){
+  const al=$('#alpha').value/100;
   ctx.textAlign='center';ctx.textBaseline='middle';ctx.lineWidth=2;
   const c=Math.cos(kb.a),n=Math.sin(kb.a),P=(lx,ly)=>ts(kb.cx+lx*c-ly*n,kb.cy+lx*n+ly*c);
   keys().forEach(k=>{
     const m=3,q=[P(k.px+m,k.py+m),P(k.px+k.pw-m,k.py+m),P(k.px+k.pw-m,k.py+k.ph-m),P(k.px+m,k.py+k.ph-m)];
     const on=flash[k.c]>t,hv=hover.has(k.c);
-    ctx.fillStyle=on?'rgba(255,99,105,.85)':hv?'rgba(125,211,252,.55)':'rgba(15,20,28,.45)';
-    ctx.strokeStyle='rgba(125,211,252,.9)';
+    ctx.fillStyle=on?'rgba(255,99,105,.7)':hv?`rgba(125,211,252,${al+.25})`:`rgba(15,20,28,${al})`;
+    ctx.strokeStyle='rgba(125,211,252,.6)';
     ctx.beginPath();q.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.closePath();ctx.fill();ctx.stroke();
     const mid=P(k.px+k.pw/2,k.py+k.ph/2),h=Math.hypot(q[3].x-q[0].x,q[3].y-q[0].y);
-    ctx.font=`600 ${h*.5}px system-ui`;ctx.fillStyle='#fff';ctx.fillText(k.label||k.c,mid.x,mid.y);
+    ctx.font=`600 ${h*.4}px system-ui`;ctx.fillStyle='rgba(255,255,255,.8)';ctx.fillText(k.label||k.c,mid.x,mid.y);
   });
 }
 
@@ -298,7 +300,8 @@ function frame(){
   if(vid.readyState>=2){
     if(vid.videoWidth!==W){W=cv.width=vid.videoWidth;H=cv.height=vid.videoHeight;Hm=Hi=cal=null;auto=false;$('#auto').textContent='Auto flatten';$('#flat').textContent='Flatten';resetKb()}
     ctx.drawImage(vid,0,0,W,H);
-    if(document.body.classList.contains('min'))$('#peek').textContent=out.value.slice(-80).replace(/\n/g,' ')||'(nothing typed yet)';
+    if(out.value!==lastTxt){lastTxt=out.value;peekUntil=performance.now()+2500;$('#peek').textContent=out.value.slice(-80).replace(/\n/g,' ')}
+    $('#peek').style.opacity=performance.now()<peekUntil?1:0;
     if(auto&&tilt){Hm=tiltMatrix();Hi=inv3(Hm);by0=0;by1=1000}
     if(cal||Hm){
       const q=cal||[ts(0,by0),ts(1000,by0),ts(1000,by1),ts(0,by1)];
