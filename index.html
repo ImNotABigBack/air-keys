@@ -6,27 +6,27 @@
 <title>Air Keys</title>
 <style>
 /* Layout: full-screen camera canvas, mode tabs on top, text box + controls at bottom */
-:root{--bg:#0d0f12;--fg:#eef1f5;--muted:#9aa3b0;--panel:#1a1e25;--accent:#ff6369;--accent-fg:#14171c;--key:#7dd3fc;
---font:system-ui,-apple-system,"Segoe UI",sans-serif;color-scheme:dark}
-@media (prefers-color-scheme:light){:root:not([data-theme="dark"]){--bg:#f3f4f6;--fg:#14171c;--muted:#5b6370;--panel:#e4e7ec;--accent:#d92d34;--accent-fg:#fff;color-scheme:light}}
+:root{--bg:#04080c;--fg:#d8f6ff;--muted:#6b8c99;--panel:rgba(0,229,255,.06);--accent:#00e5ff;--accent-fg:#001418;--key:#00e5ff;--line:rgba(0,229,255,.35);
+--font:ui-monospace,"SF Mono",Menlo,Consolas,monospace;color-scheme:dark}
+@media (prefers-color-scheme:light){:root:not([data-theme="dark"]){--bg:#eef6f8;--fg:#06242d;--muted:#4a6b76;--panel:rgba(0,120,140,.08);--accent:#007a8c;--accent-fg:#fff;--line:rgba(0,120,140,.4);color-scheme:light}}
 *{box-sizing:border-box}
 html,body{height:100%;margin:0}
 body{background:var(--bg);color:var(--fg);font:16px var(--font);display:flex;flex-direction:column;gap:8px;
 padding:max(8px,env(safe-area-inset-top,0px)) max(12px,env(safe-area-inset-right,0px)) max(8px,env(safe-area-inset-bottom,0px)) max(12px,env(safe-area-inset-left,0px))}
 .tabs{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-button{font:600 1rem var(--font);border:0;border-radius:12px;padding:12px;min-height:46px;background:var(--panel);color:var(--fg);cursor:pointer}
-button.on,#go,#cap{background:var(--accent);color:var(--accent-fg)}
+button{font:500 .75rem var(--font);text-transform:uppercase;letter-spacing:.12em;border:1px solid var(--line);border-radius:3px;padding:10px;min-height:40px;background:var(--panel);color:var(--accent);cursor:pointer}
+button.on,#go,#cap{background:var(--accent);color:var(--accent-fg);border-color:var(--accent);box-shadow:0 0 14px var(--line)}
 button:focus-visible,textarea:focus-visible{outline:3px solid var(--key);outline-offset:2px}
-#stage{position:relative;flex:1;min-height:0;background:#000;border-radius:14px;overflow:hidden;display:grid;place-items:center}
+#stage{position:relative;flex:1;min-height:0;background:#000;border:1px solid var(--line);border-radius:4px;box-shadow:0 0 24px rgba(0,229,255,.12) inset;overflow:hidden;display:grid;place-items:center}
 canvas{width:100%;height:100%;object-fit:contain;display:block}
 #go{position:absolute;inset:auto 16px 16px;}
 #clr{position:absolute;top:8px;left:8px;min-height:36px;padding:6px 12px;font-size:.875rem;background:rgba(0,0,0,.6);color:#fff}
 #min{position:absolute;top:8px;right:8px;min-height:36px;padding:6px 12px;font-size:.875rem;background:rgba(0,0,0,.6);color:#fff}
 #peek{transition:opacity .4s;position:absolute;left:8px;right:8px;bottom:8px;display:none;padding:6px 10px;border-radius:10px;background:rgba(0,0,0,.6);color:#fff;font-size:.9375rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;direction:rtl;text-align:left}
 body.min #peek{display:block}
-body.min .tabs,body.min #tip,body.min #stat,body.min #bar,body.min #out,body.min .row{display:none}
-#tip{font-size:.875rem;color:var(--accent);min-height:1.2em}
-#stat{font-size:.875rem;color:var(--muted);min-height:2.4em;line-height:1.2}
+body.min #tip,body.min #stat,body.min #bar,body.min #out,body.min .row{display:none}
+#tip{font-size:.75rem;color:var(--accent);min-height:1.2em}
+#stat{font-size:.75rem;color:var(--muted);min-height:2.4em;line-height:1.2}
 #bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 #bar label{display:flex;gap:8px;align-items:center;flex:1;min-width:0;color:var(--muted);font-size:.875rem}
 #more{flex-basis:100%}
@@ -35,12 +35,12 @@ body.min .tabs,body.min #tip,body.min #stat,body.min #bar,body.min #out,body.min
 #moreBox button{flex:1 1 40%}
 #moreBox label{flex:1 1 100%}
 #bar input[type=range]{flex:1;min-width:60px}
-textarea{width:100%;height:5.5em;resize:none;border-radius:12px;border:0;padding:10px 12px;background:var(--panel);color:var(--fg);font:1rem var(--font)}
+textarea{width:100%;height:5.5em;resize:none;border-radius:3px;border:1px solid var(--line);padding:10px 12px;background:var(--panel);color:var(--fg);font:.9rem var(--font)}
 .row{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 [data-m="write"] .t-only,[data-m="type"] .w-only{display:none!important}
 </style>
 </head>
-<body data-m="type">
+<body data-m="type" class="min">
 <div class="tabs">
   <button id="tType" class="on" type="button">Type in air</button>
   <button id="tWrite" type="button">Read handwriting</button>
@@ -49,7 +49,7 @@ textarea{width:100%;height:5.5em;resize:none;border-radius:12px;border:0;padding
   <canvas id="cv" width="16" height="9"></canvas>
   <button id="go" type="button">Start camera</button>
   <button id="clr" type="button" hidden>Clear keyboard</button>
-  <button id="min" type="button">Hide controls</button>
+  <button id="min" type="button">Show controls</button>
   <div id="peek" aria-live="off"></div>
 </div>
 <div id="tip" aria-live="polite"></div>
@@ -340,15 +340,15 @@ function track(){
     }
   });
   if(kbOn)drawKb(hover,t);
-  if(mode==='type'){ctx.save();ctx.lineCap=ctx.lineJoin='round';ctx.strokeStyle='#ff6369';ctx.lineWidth=Math.max(6,W/150);
+  if(mode==='type'){ctx.save();ctx.lineCap=ctx.lineJoin='round';ctx.strokeStyle='#ffb703';ctx.lineWidth=Math.max(6,W/150);
     const dr=a=>a.forEach(s=>{ctx.beginPath();s.forEach((p,i)=>{const q=ts(p.x,p.y);i?ctx.lineTo(q.x,q.y):ctx.moveTo(q.x,q.y)});ctx.stroke()});
     dr(strokes);
     for(let i=fading.length;i--;){const a=1-(t-fading[i].t0)/600;if(a<=0){fading.splice(i,1);continue}ctx.globalAlpha=a;dr(fading[i].s)}
     ctx.restore()}
-  if(swTrail.length>1){ctx.save();ctx.strokeStyle='#7dd3fc';ctx.lineWidth=6;ctx.lineCap=ctx.lineJoin='round';ctx.beginPath();swTrail.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.stroke();ctx.restore()}
+  if(swTrail.length>1){ctx.save();ctx.strokeStyle='#00e5ff';ctx.lineWidth=6;ctx.lineCap=ctx.lineJoin='round';ctx.beginPath();swTrail.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.stroke();ctx.restore()}
   marker();
   hands.forEach(h=>[4,8,12,16,20].forEach(f=>{
-    ctx.fillStyle=h.pinch?'#ff6369':'#ffffff';
+    ctx.fillStyle=h.pinch?'#ffb703':'#ffffff';
     ctx.beginPath();ctx.arc(h[f].x,h[f].y,f===8?9:6,0,7);ctx.fill();
   }));
 }
@@ -407,7 +407,7 @@ function ink(hands,pinches){
     if(!cur){cur=[p];strokes.push(cur)}
     else{const q=cur[cur.length-1];cur.push({x:(q.x+p.x)/2,y:(q.y+p.y)/2})}
   }else cur=null;
-  ctx.lineCap=ctx.lineJoin='round';ctx.strokeStyle='#ff6369';ctx.lineWidth=Math.max(6,W/150);
+  ctx.lineCap=ctx.lineJoin='round';ctx.strokeStyle='#ffb703';ctx.lineWidth=Math.max(6,W/150);
   strokes.forEach(s=>{ctx.beginPath();s.forEach((p,i)=>{const q=ts(p.x,p.y);i?ctx.lineTo(q.x,q.y):ctx.moveTo(q.x,q.y)});ctx.stroke()});
   // Smear: an open hand wiped across the drawing erases what is under the palm.
   const oh=hands.find(k=>!k.pinch&&ext(k,8,6)&&ext(k,12,10)&&ext(k,16,14)&&ext(k,20,18));
@@ -428,12 +428,12 @@ function ink(hands,pinches){
     ep=c;
     ctx.strokeStyle='rgba(255,255,255,.7)';ctx.lineWidth=3;ctx.beginPath();ctx.arc(c.x,c.y,R,0,7);ctx.stroke();
   }else ep=null;
-  if(h&&!oh){ctx.fillStyle=down?'#ff6369':'#fff';ctx.beginPath();ctx.arc(pencil?ts(pinches[0].x,pinches[0].y).x:h[8].x,pencil?ts(pinches[0].x,pinches[0].y).y:h[8].y,10,0,7);ctx.fill()}
+  if(h&&!oh){ctx.fillStyle=down?'#ffb703':'#fff';ctx.beginPath();ctx.arc(pencil?ts(pinches[0].x,pinches[0].y).x:h[8].x,pencil?ts(pinches[0].x,pinches[0].y).y:h[8].y,10,0,7);ctx.fill()}
   marker();
 }
 
 function setKb(t){gs='idle';gcool=t+800;gst=0;locked=true;stat(mode==='write'?'Board set. Draw on it. Tap Clear board to start a new one.':'Keyboard set. Tap Clear keyboard to start over.')}
-function marker(){if(gs==='pinned'){ctx.fillStyle='#ff6369';ctx.beginPath();ctx.arc(gS.x,gS.y,12,0,7);ctx.fill()}}
+function marker(){if(gs==='pinned'){ctx.fillStyle='#ffb703';ctx.beginPath();ctx.arc(gS.x,gS.y,12,0,7);ctx.fill()}}
 
 function drawKb(hover,t){
   const al=$('#alpha').value/100;
@@ -442,8 +442,8 @@ function drawKb(hover,t){
   keys().forEach(k=>{
     const m=3,q=[P(k.px+m,k.py+m),P(k.px+k.pw-m,k.py+m),P(k.px+k.pw-m,k.py+k.ph-m),P(k.px+m,k.py+k.ph-m)];
     const on=flash[k.c]>t,hv=hover.has(k.c);
-    ctx.fillStyle=on?'rgba(255,99,105,.7)':hv?`rgba(125,211,252,${al+.25})`:`rgba(15,20,28,${al})`;
-    ctx.strokeStyle='rgba(125,211,252,.6)';
+    ctx.fillStyle=on?'rgba(255,183,3,.7)':hv?`rgba(0,229,255,${al+.25})`:`rgba(15,20,28,${al})`;
+    ctx.strokeStyle='rgba(0,229,255,.6)';
     ctx.beginPath();q.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.closePath();ctx.fill();ctx.stroke();
     const mid=P(k.px+k.pw/2,k.py+k.ph/2),h=Math.hypot(q[3].x-q[0].x,q[3].y-q[0].y);
     ctx.font=`600 ${h*.4}px system-ui`;ctx.fillStyle='rgba(255,255,255,.8)';ctx.fillText(k.label||k.c,mid.x,mid.y);
@@ -460,16 +460,16 @@ function frame(){
     $('#clr').textContent=mode==='write'?'Clear board':'Clear keyboard';
     if(auto&&tilt){Hm=tiltMatrix();Hi=inv3(Hm);by0=0;by1=1000}
     if(showDbg&&dbgTxt){ctx.save();ctx.font='600 14px system-ui';ctx.fillStyle='#fff';ctx.strokeStyle='#000';ctx.lineWidth=3;ctx.textAlign='left';ctx.strokeText(dbgTxt,8,H-10);ctx.fillText(dbgTxt,8,H-10);ctx.restore()}
-    if(gs==='pinned'&&gS){ctx.fillStyle='#7dd3fc';ctx.beginPath();ctx.arc(gS.x,gS.y,12,0,7);ctx.fill()}
+    if(gs==='pinned'&&gS){ctx.fillStyle='#00e5ff';ctx.beginPath();ctx.arc(gS.x,gS.y,12,0,7);ctx.fill()}
     if(gs==='drag'&&dq&&!locked){ // live feedback: blue = good shape, red = too squashed, keep spreading
-      ctx.strokeStyle=ctx.fillStyle=dok?'#7dd3fc':'#ff6369';ctx.lineWidth=3;
+      ctx.strokeStyle=ctx.fillStyle=dok?'#00e5ff':'#ffb703';ctx.lineWidth=3;
       ctx.beginPath();dq.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.closePath();ctx.stroke();
       dq.forEach(p=>{ctx.beginPath();ctx.arc(p.x,p.y,8,0,7);ctx.fill()});
     }
     if(gs!=='drag')dq=null;
     if(cal){ // outline only while calibrating or dragging out, never as a leftover box
       const q=cal||[ts(0,by0),ts(1000,by0),ts(1000,by1),ts(0,by1)];
-      ctx.strokeStyle=ctx.fillStyle='#7dd3fc';ctx.lineWidth=2;
+      ctx.strokeStyle=ctx.fillStyle='#00e5ff';ctx.lineWidth=2;
       ctx.beginPath();q.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));if(q.length===4)ctx.closePath();ctx.stroke();
       q.forEach(p=>{ctx.beginPath();ctx.arc(p.x,p.y,8,0,7);ctx.fill()});
     }
@@ -597,8 +597,8 @@ $('#clear').onclick=()=>{out.value='';strokes.length=0;cur=null};
 $('#theme').onclick=()=>{
   const r=document.documentElement,d=getComputedStyle(r).colorScheme==='dark';
   r.dataset.theme=d?'light':'dark';
-  if(d){r.style.cssText='--bg:#f3f4f6;--fg:#14171c;--muted:#5b6370;--panel:#e4e7ec;--accent:#d92d34;--accent-fg:#fff;color-scheme:light'}
-  else{r.style.cssText='--bg:#0d0f12;--fg:#eef1f5;--muted:#9aa3b0;--panel:#1a1e25;--accent:#ff6369;--accent-fg:#14171c;color-scheme:dark'}
+  if(d){r.style.cssText='--bg:#eef6f8;--fg:#06242d;--muted:#4a6b76;--panel:rgba(0,120,140,.08);--accent:#007a8c;--accent-fg:#fff;--line:rgba(0,120,140,.4);color-scheme:light'}
+  else{r.style.cssText='--bg:#04080c;--fg:#d8f6ff;--muted:#6b8c99;--panel:rgba(0,229,255,.06);--accent:#00e5ff;--accent-fg:#001418;--line:rgba(0,229,255,.35);color-scheme:dark'}
 };
 
 // Ink to text: draw the strokes black on white, then OCR that clean image.
