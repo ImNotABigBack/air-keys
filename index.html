@@ -53,7 +53,7 @@ textarea{width:100%;height:5.5em;resize:none;border-radius:12px;border:0;padding
   <div id="peek" aria-live="off"></div>
 </div>
 <div id="tip" aria-live="polite"></div>
-<div id="stat">Build 4. Tap Start camera. Phone should look down at your hands from about 45 to 60 degrees.</div>
+<div id="stat">Build 5. Tap Start camera. Phone should look down at your hands from about 45 to 60 degrees.</div>
 <div id="bar">
   <label class="t-only">Tap sensitivity (right = easier) <input id="sens" type="range" min="15" max="70" value="50"></label>
   <button id="cap" class="w-only" type="button" disabled>Convert ink to text</button>
@@ -204,7 +204,7 @@ function track(){
   if(gs==='idle'){
     if(gunH&&t>gcool){ // finger gun: hold still for a moment; index tip = top corner, pinky tip = bottom corner
       if(!gunT)gunT=t;
-      if(t-gunT>350){locked=false;gk='gun';gs='pinned';gt=t;gS={x:gunH[8].x,y:gunH[8].y,t:t};gB={x:gunH[20].x,y:gunH[20].y};gunT=0;stat('Corner pinned. Keep the gun pose and drag your hand across to pull the keyboard out. Open your hand flat to set it.')}
+      if(t-gunT>350){locked=false;gk='gun';gs='pinned';gt=t;gS={x:gunH[8].x,y:gunH[8].y,t:t};gB={x:gunH[20].x,y:gunH[20].y};gunT=0;stat('Corner pinned. Keep the gun pose and drag your hand across to pull the keyboard out. Drop your thumb to set it.')}
     }else{gunT=0;
       if(mps.length&&t>gcool){const h=mps[0];locked=false;gk='pinch';gs='pinned';gt=t;gS={x:(h[4].x+h[12].x)/2,y:(h[4].y+h[12].y)/2,t:t};stat('Corner pinned. Pull your fingers apart, then drag out.')}}
   }else if(!h0){if(t-gt>1500)gs='idle'}
@@ -215,7 +215,10 @@ function track(){
     if(gs==='pinned'){const mv=gk==='gun'?Math.hypot(h0[8].x-gS.x,h0[8].y-gS.y)>h0.sc*.9:d>h0.sc*.6;if(mv){gs='drag';gd=t;gst=0;kbOn=false;if(gk==='pinch')gB={x:h0[4].x,y:h0[4].y};if(mode==='write'){strokes.length=0;cur=null}}}
     else{
       // A flat hand freezes the corners, so flattening the hand cannot resize what you just pulled out.
-      const flat5=ext(h0,8,6)&&ext(h0,12,10)&&ext(h0,16,14)&&ext(h0,20,18);
+      // Finger gun: dropping the thumb ("firing") sets the keyboard at once and freezes the corners.
+      const thumbDown=gk==='gun'&&Math.hypot(h0[4].x-h0[17].x,h0[4].y-h0[17].y)<h0.sc*.55;
+      const flat5=thumbDown||(ext(h0,8,6)&&ext(h0,12,10)&&ext(h0,16,14)&&ext(h0,20,18));
+      if(thumbDown&&t-gd>250&&dok){setKb(t);return}
       const A=gk==='gun'?h0[8]:h0[12],B=gk==='gun'?h0[20]:h0[4];
       let q=[gS,{x:A.x,y:A.y},{x:B.x,y:B.y},gB]; // left side stays pinned, right side follows your fingers, so the quad can taper like the floor does
       const cr=(q[1].x-q[0].x)*(q[2].y-q[1].y)-(q[1].y-q[0].y)*(q[2].x-q[1].x);
@@ -384,8 +387,8 @@ function setMode(m){
   $('#tType').classList.toggle('on',m==='type');
   $('#tWrite').classList.toggle('on',m==='write');
   stat(m==='type'
-    ?'Easiest: tap the screen where you want the keyboard. Or make a finger gun (index and thumb out, other fingers curled), hold still, then drag your hand across the floor; open your hand flat to set it. Tap fingers down to type. Rotate and Clear are under More options.'
-    :'Write by pointing one finger, or pinch thumb + index like holding a pencil. Wipe with an open hand to erase. Pinch with both hands to move, size and twist the drawing. Make a finger gun, hold still, drag out the board, then open your hand flat to set it (or wait 6 seconds, or tap the screen). Once set it stays put. Tap Convert when done.');
+    ?'Easiest: tap the screen where you want the keyboard. Or make a finger gun (index and thumb out, other fingers curled), hold still, then drag your hand across the floor; drop your thumb to set it. Tap fingers down to type. Rotate and Clear are under More options.'
+    :'Write by pointing one finger, or pinch thumb + index like holding a pencil. Wipe with an open hand to erase. Pinch with both hands to move, size and twist the drawing. Make a finger gun, hold still, drag out the board, then drop your thumb to set it (or wait 6 seconds, or tap the screen). Once set it stays put. Tap Convert when done.');
 }
 
 let face='environment';
