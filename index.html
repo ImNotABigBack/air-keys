@@ -202,9 +202,13 @@ function smooth(h,t){
   }
   sm[h.side]={h,t};
 }
+let lastVT=-1,lastFresh=0,lastR=null;
 function track(){
   const t=performance.now();
-  const r=lm.detectForVideo(vid,t);
+  // The page loop can run faster than the camera. A repeated frame has dy=0, which used to cancel taps in progress, so tap state only advances on a new frame.
+  const fresh=vid.currentTime!==lastVT||t-lastFresh>100||!lastR;
+  if(fresh){lastVT=vid.currentTime;lastFresh=t;lastR=lm.detectForVideo(vid,t)}
+  const r=lastR;
   // Ignore feet and other false hands: look for 4, drop weak detections, keep the 2 biggest, drop any much smaller than the biggest.
   const found=r.landmarks.map((l,i)=>{
     const h=l.map(p=>({x:p.x*W,y:p.y*H}));
@@ -377,13 +381,15 @@ function track(){
     const sep=f=>[8,12,16,20].every(g=>g===f||Math.hypot(h[f].x-h[g].x,h[f].y-h[g].y)>h.sc*.18);
     const hk=sep(8)?hit(h[8].x,h[8].y+aim):null;if(hk)hover.add(hk.c);
     for(const f of[8,12,16,20]){
-      const p=h[f],s=S[i*100+f]||(S[i*100+f]={y:p.y,d:0,cd:0,x:p.x,py:p.y});
-      if(!sep(f)){s.y=p.y;s.d=0;continue}
+      const p=h[f],s=S[i*100+f]||(S[i*100+f]={y:p.y,d:0,cd:0,x:p.x,py:p.y,g:0});
+      if(!fresh)continue;
+      if(!sep(f)){s.y=p.y;s.d=0;s.g=0;continue}
       const dy=(p.y-s.y)/h.sc;s.y=p.y;
-      if(dy>thr){s.d+=dy;s.x=p.x;s.py=p.y}
+      if(dy>thr){s.d+=dy;s.x=p.x;s.py=p.y;s.g=0}
+      else if(s.d>0&&++s.g<2){/* one slow frame mid-tap does not end it */}
       else{
-        if(s.d>thr*5&&t>s.cd&&t>lock){const k=hit(s.x,s.py+aim);if(k){press(k,t);s.cd=t+180}}
-        s.d=0;
+        if(s.d>thr*4&&t>s.cd&&t>lock){const k=hit(s.x,s.py+aim);if(k){press(k,t);s.cd=t+180}}
+        s.d=0;s.g=0;
       }
     }
   });
@@ -395,8 +401,8 @@ function track(){
     for(let i=fading.length;i--;){const f=fading[i],n=f.s.length;if(t-f.t0>1800+n*250){fading.splice(i,1);continue}
       f.s.forEach((st,j)=>{const p=Math.min(1,Math.max(0,(t-f.t0-j*250)/1800)),m=st.length;
         if(p<=0){dr([st]);return}
-        const f=1.6*p*p*(3-2*p); // smoothstep ease so it neither pops nor drags
-        for(let k=1;k<m;k++){const u=k/(m-1),a=1-Math.min(1,Math.max(0,(f-u)/.6));if(a<=0)continue;
+        const fr=1.6*p*p*(3-2*p); // smoothstep ease so it neither pops nor drags
+        for(let k=1;k<m;k++){const u=k/(m-1),a=1-Math.min(1,Math.max(0,(fr-u)/.6));if(a<=0)continue;
           ctx.globalAlpha=a;const q0=ts(st[k-1].x,st[k-1].y),q1=ts(st[k].x,st[k].y);ctx.beginPath();ctx.moveTo(q0.x,q0.y);ctx.lineTo(q1.x,q1.y);ctx.stroke()}})}
     ctx.restore()}
   if(swTrail.length>1){ctx.save();ctx.strokeStyle='#00e5ff';ctx.lineWidth=6;ctx.lineCap=ctx.lineJoin='round';ctx.beginPath();swTrail.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.stroke();ctx.restore()}
