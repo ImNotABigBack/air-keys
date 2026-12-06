@@ -221,7 +221,7 @@ function track(){
   hands.forEach(h=>{
     h.sc=Math.hypot(h[0].x-h[9].x,h[0].y-h[9].y)||1;
     // hysteresis: close at .35, open only past .45, so a borderline pinch does not flicker
-    h.pinch=Math.hypot(h[4].x-h[8].x,h[4].y-h[8].y)<h.sc*(pinchOn[h.side]?.45:.35);pinchOn[h.side]=h.pinch;
+    h.pinch=Math.hypot(h[4].x-h[8].x,h[4].y-h[8].y)<h.sc*(pinchOn[h.side]?.45:.35);pinchOn[h.side]=h.pinch;h.pinch0=Math.hypot(h[4].x-h[8].x,h[4].y-h[8].y)<h.sc*.35;
     if(h.pinch)pinches.push({x:(h[4].x+h[8].x)/2,y:(h[4].y+h[8].y)/2,h});
     // Middle finger + thumb pinch is the keyboard-drawing gesture. It also keeps taps and pen off.
     h.mpinch=!h.pinch&&isPlace(h)&&Math.hypot(h[4].x-h[12].x,h[4].y-h[12].y)<h.sc*.35;
@@ -247,9 +247,9 @@ function track(){
   }else{while(spts.length&&t-spts[0].t>300)spts.shift()}
   // two pointing hands belong to the two-finger box, so the finger gun must not grab one of them
   const nPtr=mode==='type'?hands.filter(h=>!h.pinch&&ext(h,8,6)&&!ext(h,12,10)&&!ext(h,16,14)&&!ext(h,20,18)).length:0;
-  const gunH=nPtr<2&&tf.s==='idle'&&hands.find(h=>isPlace(h)&&!h.pinch&&ext(h,8,6)&&!ext(h,12,10)&&!ext(h,16,14)&&!ext(h,20,18)&&Math.hypot(h[4].x-h[17].x,h[4].y-h[17].y)>h.sc*.7);
+  const gunH=nPtr<2&&tf.s==='idle'&&hands.find(h=>isPlace(h)&&!h.pinch0&&ext(h,8,6)&&!ext(h,12,10)&&!ext(h,16,14)&&!ext(h,20,18)&&Math.hypot(h[4].x-h[17].x,h[4].y-h[17].y)>h.sc*.7);
   const h0=hands.find(isPlace);
-  if(showDbg){const d=hands.map(h=>h.side[0]+(isPlace(h)?'*':'')+' mp'+(Math.hypot(h[4].x-h[12].x,h[4].y-h[12].y)/h.sc).toFixed(2)).join(' | ');dbgTxt=`hands ${hands.length}/${found.length} ${d} gs:${gs} lock:${locked?1:0} kb:${kbOn?1:0}`}
+  if(showDbg){const d=hands.map(h=>h.side[0]+(isPlace(h)?'*':'')+' tp'+(Math.hypot(h[4].x-h[17].x,h[4].y-h[17].y)/h.sc).toFixed(2)+' e'+[[8,6],[12,10],[16,14],[20,18]].map(f=>ext(h,f[0],f[1])?1:0).join('')+(h.pinch?' P':'')).join(' | ');dbgTxt=`hands ${hands.length}/${found.length} ${d} gun:${gunH?1:0} cool:${t>gcool?0:1} gs:${gs} lock:${locked?1:0} kb:${kbOn?1:0}`}
   if(gs==='idle'){
     if(gunH&&t>gcool){ // finger gun: hold still for a moment; index tip = top corner, pinky tip = bottom corner
       if(!gunT)gunT=t;gunLost=0;
@@ -391,7 +391,13 @@ function track(){
   if(mode==='type'){ctx.save();ctx.lineCap=ctx.lineJoin='round';ctx.strokeStyle='#ffb703';ctx.lineWidth=Math.max(6,W/150);
     const dr=a=>a.forEach(s=>{ctx.beginPath();s.forEach((p,i)=>{const q=ts(p.x,p.y);i?ctx.lineTo(q.x,q.y):ctx.moveTo(q.x,q.y)});ctx.stroke()});
     dr(strokes);
-    for(let i=fading.length;i--;){const f=fading[i],n=f.s.length;if(t-f.t0>600+n*150){fading.splice(i,1);continue}f.s.forEach((st,j)=>{const a=1-(t-f.t0-j*150)/600;if(a>0){ctx.globalAlpha=Math.min(1,a);dr([st])}})}
+    // Slow fade: 1.8s per stroke, strokes start 250ms apart. The fade front travels along each stroke, so the start dissolves first and the tip last.
+    for(let i=fading.length;i--;){const f=fading[i],n=f.s.length;if(t-f.t0>1800+n*250){fading.splice(i,1);continue}
+      f.s.forEach((st,j)=>{const p=Math.min(1,Math.max(0,(t-f.t0-j*250)/1800)),m=st.length;
+        if(p<=0){dr([st]);return}
+        const f=1.6*p*p*(3-2*p); // smoothstep ease so it neither pops nor drags
+        for(let k=1;k<m;k++){const u=k/(m-1),a=1-Math.min(1,Math.max(0,(f-u)/.6));if(a<=0)continue;
+          ctx.globalAlpha=a;const q0=ts(st[k-1].x,st[k-1].y),q1=ts(st[k].x,st[k].y);ctx.beginPath();ctx.moveTo(q0.x,q0.y);ctx.lineTo(q1.x,q1.y);ctx.stroke()}})}
     ctx.restore()}
   if(swTrail.length>1){ctx.save();ctx.strokeStyle='#00e5ff';ctx.lineWidth=6;ctx.lineCap=ctx.lineJoin='round';ctx.beginPath();swTrail.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.stroke();ctx.restore()}
   marker();
@@ -437,7 +443,7 @@ function penUp(t){
   if(!locked&&!scribble(cur)){const q=boxFrom(cur);if(q&&placeQuad(q,t)){strokes.pop();stat('Keyboard fitted to your shape.');return}}
   if(!scribble(cur))return;
   strokes.pop();
-  if(strokes.length){strokes.length=0;stat('Crossed out.')}
+  if(strokes.length){fading.push({s:strokes.splice(0),t0:t});stat('Crossed out.')}
   else if(lastConv&&t-lastConv.t<5000&&out.value.endsWith(lastConv.txt)){out.value=out.value.slice(0,-lastConv.txt.length);lastConv=null;stat('Crossed out.')}
 }
 // Google's unofficial handwriting endpoint reads stroke order and timing; it may block browser calls, so any failure falls back to OCR.
